@@ -10,8 +10,11 @@ internal object AppPrefs {
     const val KEY_APP_VERSION = "app_version"
     const val KEY_RENDER_SIMPLIFIED = "render_simplified"
 
-    /** 最近一次从 GitHub 查到的最新版本 tag（见 UpdateStatus）。 */
+    /** 最近一次查到的最新版本 tag（见 UpdateStatus）；GitHub 与 Gitee 共用同一个键。 */
     const val KEY_UPDATE_LATEST = "update_latest"
+
+    /** 最近一次查到该 tag 的来源（github／gitee，见 UpdateSource）；用于把 Release 页开到对应站点。 */
+    const val KEY_UPDATE_SOURCE = "update_source"
 
     /** 护眼模式开关（见 DisplayPreferences）。 */
     const val KEY_EYE_CARE = "eye_care"

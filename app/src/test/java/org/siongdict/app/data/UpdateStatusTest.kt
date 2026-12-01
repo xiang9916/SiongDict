@@ -92,4 +92,60 @@ class UpdateStatusTest {
         assertEquals(1, calls.get())
         assertFalse(status.checking)
     }
+
+    @Test
+    fun initRestoresCachedSource() {
+        val store = MemoryPrefStore(
+            mapOf(
+                AppPrefs.KEY_UPDATE_LATEST to "0.5-alpha.9",
+                AppPrefs.KEY_UPDATE_SOURCE to "gitee",
+            )
+        )
+        val status = status(store = store)
+        status.init()
+        assertEquals("0.5-alpha.9", status.result?.latestTag)
+        assertEquals("应从缓存恢复来源", UpdateSource.GITEE, status.result?.source)
+        assertTrue(status.hasUpdate("0.5-alpha.5"))
+    }
+
+    @Test
+    fun initDefaultsToGitHubWithoutCachedSource() {
+        val store = MemoryPrefStore(mapOf(AppPrefs.KEY_UPDATE_LATEST to "0.5-alpha.9"))
+        val status = status(store = store)
+        status.init()
+        assertEquals("缺来源时应退回 GitHub", UpdateSource.GITHUB, status.result?.source)
+    }
+
+    @Test
+    fun refreshStoresSourceAlongsideTag() = runTest {
+        val store = MemoryPrefStore()
+        val status = status(
+            store = store,
+            checker = { UpdateResult("0.5-alpha.9", true, null, UpdateSource.GITEE) },
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        status.refresh("0.5-alpha.5")
+        assertEquals("0.5-alpha.9", store.getString(AppPrefs.KEY_UPDATE_LATEST, null))
+        assertEquals("gitee", store.getString(AppPrefs.KEY_UPDATE_SOURCE, null))
+        assertEquals(UpdateSource.GITEE, status.result?.source)
+    }
+
+    @Test
+    fun failedRefreshDoesNotOverwriteSource() = runTest {
+        val store = MemoryPrefStore(
+            mapOf(
+                AppPrefs.KEY_UPDATE_LATEST to "0.5-alpha.5",
+                AppPrefs.KEY_UPDATE_SOURCE to "gitee",
+            )
+        )
+        val status = status(
+            store = store,
+            checker = { UpdateResult(null, false, "GitHub: HTTP 500；Gitee: timeout") },
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        status.init()
+        status.refresh("0.5-alpha.5")
+        assertEquals("失败不应改动缓存的来源", "gitee", store.getString(AppPrefs.KEY_UPDATE_SOURCE, null))
+        assertEquals("失败结果默认记 GitHub", UpdateSource.GITHUB, status.result?.source)
+    }
 }

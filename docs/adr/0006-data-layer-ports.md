@@ -50,6 +50,15 @@ assets → 私有目录的复制与自愈、`versionName` 版本门、两个 SQL
 
 2026-10-24，对应 0.4-rc.12 之后的未发版重构；文件见 `app/src/main/java/org/siongdict/app/data/`。
 
-## 增补（2026-11-23）：`CognateBook.groupFor` 增 `chars` 参数
+## 增补（2026-11-23，2026-12-01 收紧）：`CognateBook.groupFor` 的 `chars` 参数与同音误关联修复
 
-「搜同源」卡片原先只按 `(lang, ipa)` 定位组，遇到同一读音被多个组收录（全库存在 `(lang, ipa)` 重复键，如 汨羅長樂 `loŋ3` 同时在 `Cold_laŋ4` 与 `ShakeOffDust_lɔŋ4`、桑植芙蓉橋 `tæ3` 同时在 `Hit_tæ3` 与 `Devour_tai3`）会把卡片归到错误的组。2026-11-23 修**显示层**：端口签名为 `groupFor(lang, ipa, chars: String? = null)`，实现先按 `(lang, ipa, chars)` 精确查、查不到再回退 `(lang, ipa)`；`ui/SearchViewModel.kt` 调用时把结果的 `chars` 一并传入。数据库未改——`(lang, ipa)` 不是唯一键，`(lang, ipa, cognate_group)` 才是唯一键（沿用 ADR-0005 附录二十二 §六裁定）；`chars` 只用于卡片归属的消歧，不改变同源词查询、排序与聚类的口径。对应测试：仪器化 `DataLayerTest.cognateGroupForPrefersMatchingChars`——汨羅長樂 `loŋ3` 分别以「冷」与「□」取回 `Cold_laŋ4` 与 `ShakeOffDust_lɔŋ4`，字组不匹配时回退旧行为（该用例计入数据层 20 项）；JVM 侧仅 `app/src/test/java/org/siongdict/app/fakes/Fakes.kt` 的 `FakeCognateBook.onGroupFor` 改为三参签名，保证装配测试可编译。
+「搜同源」卡片原先只按 `(lang, ipa)` 定位组，遇到同一读音被多个组收录（全库存在 `(lang, ipa)` 重复键，如 汨羅長樂 `loŋ3` 同时在 `Cold_laŋ4` 与 `ShakeOffDust_lɔŋ4`、桑植芙蓉橋 `tæ3` 同时在 `Hit_tæ3` 与 `Devour_tai3`）会把卡片归到错误的组。2026-11-23 修**显示层**：端口签名为 `groupFor(lang, ipa, chars: String? = null)`，`ui/SearchViewModel.kt` 调用时把结果的 `chars` 一并传入。数据库未改——`(lang, ipa)` 不是唯一键，`(lang, ipa, cognate_group)` 才是唯一键（沿用 ADR-0005 附录二十二 §六裁定）；`chars` 只用于卡片归属的消歧，不改变同源词查询、排序与聚类的口径。
+
+**2026-12-01（`0.5-rc.10`）收紧：`chars` 非空白时不再回退。** 原实现「先查 `(lang, ipa, chars)`、查不到再回退 `(lang, ipa)`」在**同音异字**场景仍会误挂：岳阳路口 `tsa7` 同音收「啄」（`Peck_tʃuat7`，注「鸡哩~米」）与「炙」（`0.5-rc.10` 起入 `RoastFire_tʃiak7`，注「动词,~火:烤火」）。按 `(lang, ipa)` 取首行恰好是「啄」，于是「烤火」的卡片被回退逻辑挂到「啄食」组下；`0.5-rc.9` 及以前「炙」尚未入组，这个错挂就是「搜字音／搜釋義」里可见的同音误关联。改为：
+
+- `chars` **非 null 且非空白** → 严格按 `(lang, ipa, chars)` 精确匹配；未命中即返回 null（卡片不显示同源组），**不回退** `(lang, ipa)`；
+- `chars` 为 null／空白 → 才用两参 `(lang, ipa)`（保留给缺字组的调用方）。
+
+同音误挂由此消除；代价是字组与库内记录不完全一致（如异体写法差异）时卡片宁可不显示组，也不显示错误的组。同一修复也覆盖「同方言点多读音卡片」：改为逐读音精确查找首个命中的同源组，而不是整卡共用一次 `(lang, ipa)` 结果。
+
+对应测试：仪器化 `DataLayerTest.cognateGroupForPrefersMatchingChars`——汨羅長樂 `loŋ3` 分别以「冷」与「□」取回 `Cold_laŋ4` 与 `ShakeOffDust_lɔŋ4`，并断言字组不匹配时**返回 null 而非回退**（该用例计入数据层 20 项）；JVM 侧 `app/src/test/java/org/siongdict/app/fakes/Fakes.kt` 的 `FakeCognateBook.onGroupFor` 为三参签名，`SearchViewModelTest` 覆盖逐读音查找。

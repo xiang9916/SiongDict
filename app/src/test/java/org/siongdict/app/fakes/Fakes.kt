@@ -62,10 +62,15 @@ class FakeCognateBook : CognateBook {
 
     var membershipLoads = 0
 
+    /** 每次 groupFor 的 (lang, ipa, chars) 调用记录，供装配测试断言 chars 确实被传下去。 */
+    val groupForCalls = mutableListOf<Triple<String, String, String?>>()
+
     override suspend fun search(query: String): List<CognateGroup> = onSearch(query)
 
-    override suspend fun groupFor(lang: String, ipa: String, chars: String?): CognateGroup? =
-        onGroupFor(lang, ipa, chars)
+    override suspend fun groupFor(lang: String, ipa: String, chars: String?): CognateGroup? {
+        groupForCalls += Triple(lang, ipa, chars)
+        return onGroupFor(lang, ipa, chars)
+    }
 
     override suspend fun memberships(): List<CognateMembership> {
         membershipLoads++

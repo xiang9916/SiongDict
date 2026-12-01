@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.launch
 import org.siongdict.app.data.AppInfo
+import org.siongdict.app.data.UpdateChecker
+import org.siongdict.app.data.UpdateSource
 
 /**
  * 「關於」面板：说明页（CHANGELOG 最新条目 + README）、檢查更新、护眼模式、
@@ -227,7 +229,7 @@ private fun UpdateRow(currentVersion: String) {
             .clickable(enabled = !checking) {
                 val tag = result?.latestTag
                 if (hasUpdate && tag != null) {
-                    openReleasePage(context, tag)
+                    openReleasePage(context, tag, result.source)
                 } else {
                     scope.launch { updateStatus.refresh(currentVersion) }
                 }
@@ -260,13 +262,16 @@ private fun UpdateRow(currentVersion: String) {
     }
 }
 
-/** 用系统浏览器打开对应 tag 的 Release 页；没有浏览器时静默失败（不影响面板其它操作）。 */
-private fun openReleasePage(context: Context, tag: String) {
+/**
+ * 用系统浏览器打开对应 tag 的 Release 页；站点由 [source] 决定（GitHub 主、Gitee 备），
+ * 没有浏览器时静默失败（不影响面板其它操作）。
+ */
+private fun openReleasePage(context: Context, tag: String, source: UpdateSource) {
     try {
         context.startActivity(
             Intent(
                 Intent.ACTION_VIEW,
-                Uri.parse("https://github.com/xiang9916/SiongDict/releases/tag/$tag")
+                Uri.parse(UpdateChecker.releaseUrl(tag, source))
             )
         )
     } catch (e: Exception) {

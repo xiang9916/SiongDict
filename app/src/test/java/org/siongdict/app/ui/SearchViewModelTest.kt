@@ -138,6 +138,71 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun charSearchPassesCharsSoHomophonesDoNotCrossLink() = runTest(dispatcher) {
+        // 岳陽路口 tsa7 同音「炙」（动词,~火:烤火）与「啄」（鸡哩~米）；只有「啄」在 Peck_tʃuat7。
+        // ViewModel 必须把 chars 传给数据层，数据层才能严格区分同音异字。
+        lexicon.onSearchByChar = { hz ->
+            if (hz == "炙") listOf(result("炙", "岳陽路口", "tsa7", note = "动词,~火:烤火")) else emptyList()
+        }
+        cognates.onGroupFor = { _, _, chars ->
+            // 模拟严格匹配的数据层：只有「啄」查得到组。
+            if (chars == "啄") cognateGroup("Peck_tʃuat7", "啄", cognateEntry("岳陽路口", "tsa7"))
+            else null
+        }
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        vm.updateQuery("炙")
+        vm.search()
+        advanceUntilIdle()
+
+        val card = vm.uiState.value.results.single()
+        assertEquals("炙", card.chars)
+        assertEquals(listOf(Triple("岳陽路口", "tsa7", "炙")), cognates.groupForCalls)
+        assertNull("同音异字不得连到 Peck_tʃuat7", card.entries.single().cognate)
+
+        // 正对照：「啄」那张卡仍应挂上组。
+        lexicon.onSearchByChar = { hz ->
+            if (hz == "啄") listOf(result("啄", "岳陽路口", "tsa7", note = "鸡哩~米")) else emptyList()
+        }
+        vm.updateQuery("啄")
+        vm.search()
+        advanceUntilIdle()
+        assertEquals(
+            "Peck_tʃuat7",
+            vm.uiState.value.results.single().entries.single().cognate?.groupId
+        )
+    }
+
+    @Test
+    fun cognateLookupUsesLaterPronOfSameDialectWhenFirstHasNoGroup() = runTest(dispatcher) {
+        // 同一方言点同一字组可有多个读音；第一个读音查不到组时应继续试后面的读音（仍严格带 chars）。
+        lexicon.onSearchByChar = {
+            listOf(result("啄", "岳陽路口", "tsa7"), result("啄", "岳陽路口", "tsa8"))
+        }
+        cognates.onGroupFor = { _, ipa, chars ->
+            if (chars == "啄" && ipa == "tsa8") {
+                cognateGroup("Peck_tʃuat7", "啄", cognateEntry("岳陽路口", "tsa8"))
+            } else {
+                null
+            }
+        }
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        vm.updateQuery("啄")
+        vm.search()
+        advanceUntilIdle()
+
+        val entry = vm.uiState.value.results.single().entries.single()
+        assertEquals("Peck_tʃuat7", entry.cognate?.groupId)
+        assertEquals(
+            listOf(Triple("岳陽路口", "tsa7", "啄"), Triple("岳陽路口", "tsa8", "啄")),
+            cognates.groupForCalls
+        )
+    }
+
+    @Test
     fun cognateSearchUsesLabelAsTitleAndGroupIdAsSubtitle() = runTest(dispatcher) {
         cognates.onSearch = {
             listOf(

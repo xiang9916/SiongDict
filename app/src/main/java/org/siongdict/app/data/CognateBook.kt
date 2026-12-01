@@ -13,11 +13,13 @@ interface CognateBook {
     suspend fun search(query: String): List<CognateGroup>
 
     /**
-     * 按 (方言点, 读音) 反查同源词组；[chars] 非空时优先按字组精确匹配。
+     * 按 (方言点, 读音, 字组) 反查同源词组。
      *
-     * 同一 (lang, ipa) 可能对应多个字组（同音不同字、分属不同义项组）。只按 (lang, ipa)
-     * 取首行会把「冷」显示到「□」所在的组（汨羅長樂 loŋ3 即一例）。字组查不到时回退旧行为：
-     * 存量 245 条 cognates.chars 与本库 langs.字組 不一致（多为记「□」），收紧条件会丢显示。
+     * [chars] 非空时**严格**按 (lang, ipa, chars) 匹配，查不到即返回 null——绝不回退到只按
+     * (lang, ipa) 取首行。同一 (lang, ipa) 常对应多个字组（同音不同字、分属不同义项组，
+     * 如 岳陽路口 tsa7 的「炙·烤火」与「啄·鸡哩~米」），回退会把「炙」误连到「啄」所在的
+     * `Peck_tʃuat7`。只有 [chars] 为 null 或空白（调用方明确省略字组）时，才按 (lang, ipa)
+     * 取首行，保持两参调用的旧契约。
      */
     suspend fun groupFor(lang: String, ipa: String, chars: String? = null): CognateGroup?
 
@@ -66,7 +68,7 @@ internal class LocalCognateBook(
         readGroup(db, groupId)
     }
 
-    /** 先按字组精确匹配（同一读音可能对应多个字组），查不到再回退到只按 (lang, ipa) 取首行。 */
+    /** 字组非空时严格按 (lang, ipa, chars) 匹配；只有调用方明确省略字组时才按 (lang, ipa) 取首行。 */
     private fun findGroupId(
         db: SQLiteDatabase,
         lang: String,
@@ -74,11 +76,12 @@ internal class LocalCognateBook(
         chars: String?,
     ): String? {
         if (!chars.isNullOrBlank()) {
-            db.rawQuery(
+            // 查不到就返回 null：同一读音可能有多个同音不同字的字组，回退会把它们串到同一组。
+            return db.rawQuery(
                 "SELECT cognate_group FROM cognates WHERE lang = ? AND ipa = ? AND chars = ? " +
                     "ORDER BY id LIMIT 1",
                 arrayOf(lang, ipa, chars)
-            ).use { cursor -> if (cursor.moveToFirst()) return cursor.getString(0) }
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
         }
         return db.rawQuery(
             "SELECT cognate_group FROM cognates WHERE lang = ? AND ipa = ? ORDER BY id LIMIT 1",

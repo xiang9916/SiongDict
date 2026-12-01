@@ -234,11 +234,16 @@ class SearchViewModel(
 
     // ─── 方言点分组与格式化 ───
 
-    /** 同一个方言点的读音合并成一条 DialectEntry；搜释义／搜字音时顺便挂上该点的同源词组。 */
+    /**
+     * 同一个方言点的读音合并成一条 DialectEntry；搜释义／搜字音时顺便挂上该点的同源词组。
+     *
+     * 卡片内同一方言点可能有多条同字组读音（同字组多个 ipa）。按序取第一个查得到组的读音：
+     * 每条查询都严格带 `chars`，所以同音不同字不会串组，只是多给后面的读音一次机会。
+     */
     private suspend fun List<SearchResult>.groupByDialect(withCognate: Boolean = true): List<DialectEntry> =
         groupBy { it.lang }
             .map { (lang, prons) ->
-                val cognate = if (!withCognate) null else prons.firstOrNull()?.let { p ->
+                val cognate = if (!withCognate) null else prons.firstNotNullOfOrNull { p ->
                     runCatching { cognateBook.groupFor(lang, p.ipa, p.chars) }.getOrNull()
                 }?.let { formatCognate(it) }
                 DialectEntry(

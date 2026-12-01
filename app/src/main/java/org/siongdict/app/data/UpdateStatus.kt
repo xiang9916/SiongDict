@@ -15,8 +15,12 @@ import kotlinx.coroutines.withContext
  * 构造注入 [PrefStore]（缓存最近一次 tag）、查询函数 [checker] 与 IO 调度器，
  * 因此完整行为可在 JVM 上用 fake 测试。
  *
- * 结果按 [AppPrefs.KEY_UPDATE_LATEST] 缓存，重启后先按缓存显示「有新版本」，
- * 网络回来后用新结果覆盖；查询失败不打扰使用者，只在「關於」面板里显示一行错误。
+ * 结果按 [AppPrefs.KEY_UPDATE_LATEST] 与 [AppPrefs.KEY_UPDATE_SOURCE] 缓存（tag 与来源站点），
+ * 重启后先按缓存显示「有新版本」，网络回来后用新结果覆盖；查询失败不打扰使用者，
+ * 只在「關於」面板里显示一行错误。
+ *
+ * 查询本身是 GitHub 优先、Gitee 备用（见 [UpdateChecker.checkWithFallback]）；
+ * 来源站点随结果一起缓存，界面才能把「點按查看」开到真正查到该版本的站点。
  */
 internal class UpdateStatus(
     private val store: PrefStore,
@@ -29,10 +33,13 @@ internal class UpdateStatus(
     var checking: Boolean by mutableStateOf(false)
         private set
 
-    /** 读上次缓存的最新版本号；实际「是否更新」由 [hasUpdate] 现算。 */
+    /** 读上次缓存的最新版本号与来源站点；实际「是否更新」由 [hasUpdate] 现算。 */
     fun init() {
         val cached = store.getString(AppPrefs.KEY_UPDATE_LATEST, null) ?: return
-        if (cached.isNotBlank()) result = UpdateResult(cached, false, null)
+        if (cached.isNotBlank()) {
+            val source = UpdateSource.fromKey(store.getString(AppPrefs.KEY_UPDATE_SOURCE, null))
+            result = UpdateResult(cached, false, null, source)
+        }
     }
 
     /** 当前版本是否落后于已知最新版；任一为空或格式异常都按「无更新」处理。 */
@@ -47,7 +54,7 @@ internal class UpdateStatus(
         }
     }
 
-    /** 查一次 GitHub；并发调用只有第一次生效。 */
+    /** 查一次（GitHub 优先、Gitee 备用）；并发调用只有第一次生效。 */
     suspend fun refresh(currentVersion: String) {
         if (checking) return
         checking = true
@@ -57,6 +64,7 @@ internal class UpdateStatus(
             val tag = fresh.latestTag
             if (tag != null) {
                 store.putString(AppPrefs.KEY_UPDATE_LATEST, tag)
+                store.putString(AppPrefs.KEY_UPDATE_SOURCE, fresh.source.key)
             }
         } finally {
             checking = false
