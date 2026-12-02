@@ -298,9 +298,29 @@ cd MCPDict-master && git fetch && git checkout <新的 commit> && cd ../SiongDic
 
 ```bash
 export JAVA_HOME=/path/to/jdk-17
-export HOME="$PWD/publish/fakehome"    # 本机固定签名钥匙，见下「签名陷阱」
+export HOME="$PWD/publish/fakehome"                  # 本机固定签名钥匙，见下「签名陷阱」
+export ANDROID_PREFS_ROOT="$PWD/publish/fakehome"    # macOS 必加，见下「HOME 单独设无效」
 ./gradlew assembleDebug
 cp app/build/outputs/apk/debug/app-debug.apk "publish/<version>.apk"
+```
+
+**macOS 上只设 `HOME` 无效，必须同时设 `ANDROID_PREFS_ROOT`。** Homebrew JDK 17 的 `user.home` 取自系统账号（`getpwuid`），**不读 `HOME`**：把 `HOME` 指到 `publish/fakehome`，`$JAVA_HOME/bin/java` 印出的 `System.getProperty("user.home")` 仍是真实家目录。AGP 找 debug keystore 读的正是 `user.home`，所以只设 `HOME` 会静默用家目录那把钥匙签出 APK（装得上，但指纹与对外版本不同、无法覆盖升级）。加上 `ANDROID_PREFS_ROOT`（AGP 的 pref root 环境变量）后才落到工作区。两个都设后自查：
+
+```bash
+export JAVA_HOME=/path/to/jdk-17
+export HOME="$PWD/publish/fakehome"
+export ANDROID_PREFS_ROOT="$PWD/publish/fakehome"
+./gradlew :app:signingReport     # Store: 必须是 publish/fakehome/.android/debug.keystore
+```
+
+2026-12-01 本机实测对照：两个都设 → `Store: <工作区>/publish/fakehome/.android/debug.keystore`，SHA-256 `E5:B2:7E:90:…:5B:CC:74`；只设 `HOME`（不设 `ANDROID_PREFS_ROOT`）→ `Store: <真实家目录>/.android/debug.keystore`，SHA-256 `EB:19:ED:08:…:A7:6D:B0`，是另一把钥匙。
+
+出包后核证书指纹（`apksigner` 在 `$ANDROID_SDK/build-tools/<ver>/apksigner`，需要 `JAVA_HOME`）：
+
+```bash
+"$ANDROID_SDK/build-tools/35.0.0/apksigner" verify --print-certs "publish/<version>.apk"
+# Signer #1 certificate SHA-256 digest 应为：
+# e5b27e90dd1f218fe47529bc7342ef21c1f9801155b0959e6f3dfb5db65bcc74
 ```
 
 **暂存一律放 `publish/`** —— macOS 开机时会清空 `/tmp`，放在 `publish/` 的 APK 与数据库备份才能留到下一次发版（`publish/` 已 gitignore，不进仓库）。
@@ -340,26 +360,89 @@ ls -la publish/*.db.bak-*   # 先看一眼再删
 rm -f publish/*.db.bak-*
 
 git tag <version>                    # lightweight tag（非 annotated）
-git push origin master <version>
+git push origin master <version>     # 远端 1：GitHub
+git push gitee  master <version>     # 远端 2：Gitee
 gh release create <version> "publish/<version>.apk" \
   --repo xiang9916/SiongDict \
   --title "<version>" \
   --notes-file <notes> \
   --target master --verify-tag
+# 上面这条只发 GitHub；Gitee Release 另跑下面「Gitee 端」
 ```
 
 - Release `name` 与 tag 同名；asset 名为 `<version>.apk`（不带 `湘典-debug-` 前缀）；`prerelease=false`。
 - notes 取 CHANGELOG 顶部那一条，去掉 Markdown 粗体等标记，改写成纯文本逐条列出。
 - release 列表按时间排序，最新的一条自动成为 **Latest**。
 
+**双远端：`origin` = GitHub，`gitee` = Gitee。** 两者内容相同、各自独立发 Release，每次发版**两个都要推**（只推 GitHub 会让 Gitee 上的旧版一直是 App 的备用更新源）。首次或换机时建一次远端：
+
+```bash
+git remote -v | grep -q '^gitee' || git remote add gitee https://gitee.com/xiang9916/SiongDict.git
+```
+
+凭证不入库、不入 URL：GitHub 走 `gh` 与其 git 凭证；Gitee 推送走 macOS Keychain（`git credential-osxkeychain`，仓库已配 `credential.helper`）。**绝对不要把 token 拼进 remote URL**（`https://<token>@gitee.com/...`）—— `git remote -v`、`.git/config` 与报错日志都会把它带出来，且会随 `.git/` 留在本机。
+
+#### Gitee 端（OpenAPI v5）
+
+Gitee Release 的 token 只放仓库外的 `~/.config/gitee/token`（`chmod 600`），由脚本在运行时用 `os.path.expanduser("~/.config/gitee/token")` 读入，**不打印、不写进任何被跟踪的文件、不写进 remote URL**。最小脚本（建 Release + 传 APK，已存在则取回 id 复用）：
+
+```python
+import json, os, urllib.parse, urllib.request
+
+tok = open(os.path.expanduser("~/.config/gitee/token")).read().strip()
+ver = "0.5-rc.11"                     # 换成当前版本
+repo = "https://gitee.com/api/v5/repos/xiang9916/SiongDict"
+body = open(f"publish/release-notes-{ver}.txt", encoding="utf-8").read()
+
+# 1) 建 Release（name/body/prerelease 与 GitHub 端一致；prerelease 传字符串 "false"）
+data = urllib.parse.urlencode({
+    "access_token": tok, "tag_name": ver, "name": ver, "body": body,
+    "target_commitish": "master", "prerelease": "false",
+}).encode()
+try:
+    rel = json.load(urllib.request.urlopen(
+        urllib.request.Request(f"{repo}/releases", data=data, method="POST")))
+except urllib.error.HTTPError:        # 400 = 该 tag 已有 Release
+    q = urllib.parse.urlencode({"access_token": tok})
+    rel = json.load(urllib.request.urlopen(f"{repo}/releases/tags/{ver}?{q}"))
+
+# 2) 传 APK：multipart，字段名分别必须是 access_token 与 file
+boundary = "----siongdict"
+apk = open(f"publish/{ver}.apk", "rb").read()
+head = (
+    f"--{boundary}\r\nContent-Disposition: form-data; name='access_token'\r\n\r\n{tok}\r\n"
+    f"--{boundary}\r\nContent-Disposition: form-data; name='file'; filename='{ver}.apk'\r\n"
+    "Content-Type: application/vnd.android.package-archive\r\n\r\n"
+).encode()
+payload = head + apk + f"\r\n--{boundary}--\r\n".encode()
+req = urllib.request.Request(
+    f"{repo}/releases/{rel['id']}/attach_files", data=payload, method="POST",
+    headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+print(json.load(urllib.request.urlopen(req))["browser_download_url"])
+```
+
+（`file` 字段照抄，不要改名；`access_token` 也可以放查询串，但放表单里不会进 shell 历史。`urllib.error` 需另 `import urllib.error`。）
+
+**匿名核验（不带 token，等于使用者视角）：**
+
+```bash
+git ls-remote gitee refs/heads/master refs/tags/<version>    # 两个 hash 应与本地 HEAD / tag 相同
+curl -sS https://gitee.com/api/v5/repos/xiang9916/SiongDict/releases/latest \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["tag_name"], [a["name"] for a in d["assets"]])'
+```
+
+- 应看到 `tag_name` 等于当前版本、assets 含 `<version>.apk`；Gitee 还会自动挂 `<version>.zip`／`<version>.tar.gz` 源码包，属预期，不是多余附件。
+- 资产名必须纯 ASCII 的 `<version>.apk`；Gitee Release 页是 `https://gitee.com/xiang9916/SiongDict/releases/tag/<version>`（非浏览器 UA 的 `curl` 可能被 302 到源码包，带浏览器 UA 才是 HTML；不影响 OpenAPI 与 App 的更新检查）。
+- 发版前后各跑一次 §1 的三条自查：token 不在仓库内，除 §1 那行自查指令本身外应 0 命中；`git status` 不应出现任何 token 相关文件。
+
 ### 签名陷阱
 
 debug keystore 是**每台机器各自生成**的（`~/.android/debug.keystore`）。换一台机器出包，签名指纹就变了，已安装旧版的装置升级时会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，升级前先卸载旧版。跨机器发版时，release notes 里要明写这条提醒。
 
-**本机（维护者）的对外发版钥匙固定在 `publish/fakehome/.android/debug.keystore`**，不在家目录。`publish/` 已 gitignore，所以钥匙随工作区留在本机；**换对话、换 AI 会话都不影响签名**，只要仍按 §6「出包」先 `export HOME="$PWD/publish/fakehome"`。自查顺序：
+**本机（维护者）的对外发版钥匙固定在 `publish/fakehome/.android/debug.keystore`**，不在家目录。`publish/` 已 gitignore，所以钥匙随工作区留在本机；**换对话、换 AI 会话都不影响签名**，只要仍按 §6「出包」先 `export HOME="$PWD/publish/fakehome"` 且同时 `export ANDROID_PREFS_ROOT="$PWD/publish/fakehome"`（macOS 上 `HOME` 单独设对 JDK 无效，见上「出包」）。自查顺序：
 
 1. 出包前跑 `./gradlew :app:signingReport`，确认 `Store:` 指向 `publish/fakehome/.android/debug.keystore`（而不是家目录那把）；
-2. 若 Gradle daemon 已用错钥匙（`HOME` 导出前启动过），先 `./gradlew --stop` 再用正确 `HOME` 重跑；
+2. 若 Gradle daemon 已用错钥匙（导出 `HOME`／`ANDROID_PREFS_ROOT` 之前启动过），先 `./gradlew --stop` 再带两个变量重跑；
 3. 出包后核证书指纹应为 SHA-256 `e5b27e90dd1f218fe47529bc7342ef21c1f9801155b0959e6f3dfb5db65bcc74`（与 0.5-alpha.3 起各版逐位相同），可用 `apksigner verify --print-certs` 核对。
 
 家目录那把（`~/.android/debug.keystore`）只用于本机开发装机；两类包签名不同，不能互相覆盖安装。钥匙文件本身**不进仓库**（§1）。
