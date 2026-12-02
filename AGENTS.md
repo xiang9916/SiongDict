@@ -387,7 +387,7 @@ git remote -v | grep -q '^gitee' || git remote add gitee https://gitee.com/xiang
 Gitee Release 的 token 只放仓库外的 `~/.config/gitee/token`（`chmod 600`），由脚本在运行时用 `os.path.expanduser("~/.config/gitee/token")` 读入，**不打印、不写进任何被跟踪的文件、不写进 remote URL**。最小脚本（建 Release + 传 APK，已存在则取回 id 复用）：
 
 ```python
-import json, os, urllib.parse, urllib.request
+import json, os, urllib.error, urllib.parse, urllib.request
 
 tok = open(os.path.expanduser("~/.config/gitee/token")).read().strip()
 ver = "0.5-rc.11"                     # 换成当前版本
@@ -421,7 +421,7 @@ req = urllib.request.Request(
 print(json.load(urllib.request.urlopen(req))["browser_download_url"])
 ```
 
-（`file` 字段照抄，不要改名；`access_token` 也可以放查询串，但放表单里不会进 shell 历史。`urllib.error` 需另 `import urllib.error`。）
+（`file` 字段照抄，不要改名；`access_token` 也可以放查询串，但放表单里不会进 shell 历史。）
 
 **匿名核验（不带 token，等于使用者视角）：**
 
