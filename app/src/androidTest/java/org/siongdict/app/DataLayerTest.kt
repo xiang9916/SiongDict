@@ -238,7 +238,7 @@ class DataLayerTest {
     }
 
     /**
-     * 同源词库存与调类不变量：4,007 条 / 288 组（2026-12-01 第十一轮 194 条 3 组后）、本版累计新增的 127 组、两腿分開的调类范围，
+     * 同源词库存与调类不变量：4,114 条 / 291 组（2026-12-13 第十二轮 107 条 3 组后）、本版累计新增的 130 组、两腿分開的调类范围，
      * 以及东安横塘随上游移出后 Saw_ge4 的成员数。直接读 cognates.db，覆盖人工编辑结果。
      */
     @Test
@@ -295,8 +295,9 @@ class DataLayerTest {
             // 2026-11-30 本轮 50 条（9 个新组 43 条 + Greedy 并入 7 条），3,763/277 → 3,813/285。
             // 2026-12-01 第十一轮 194 条（3 个新组 112 条 + Circle_lon2 扩 86 条 − Tie_tʰiak7 迁出 4 条），
             // 3,813/285 → 4,007/288；空注释仅 Moss_tʃiu1 江永允山 1 条，登记于 ADR-0005 附录二十八。
-            assertEquals(4007, scalar("SELECT COUNT(*) FROM cognates"))
-            assertEquals(288, scalar("SELECT COUNT(DISTINCT cognate_group) FROM cognates"))
+            // 2026-12-13 第十二轮 107 条（3 个新组 12 条 + 既有组扩充 95 条，id 4025–4131），4,007/288 → 4,114/291；空注释仍 860 条。
+            assertEquals(4114, scalar("SELECT COUNT(*) FROM cognates"))
+            assertEquals(291, scalar("SELECT COUNT(DISTINCT cognate_group) FROM cognates"))
 
             val added = listOf(
                 "ShakeOffDust_lɔŋ4", "ShakeOffDust_pʰɔŋ3", "Naughty_tsa1",
@@ -372,7 +373,8 @@ class DataLayerTest {
                 "Ridge_kʰɔm5",
                 "Scald_lat8",
                 "Left_tso5",
-                "RoastFire_tʃiak7", "Tie_tʰiek7", "Moss_tʃiu1"
+                "RoastFire_tʃiak7", "Tie_tʰiek7", "Moss_tʃiu1",
+                "Feed_poi1", "Lame_lai1", "Lame_lo1"
             )
             for (g in added) {
                 assertTrue("缺少同源词组 $g", scalar("SELECT COUNT(*) FROM cognates WHERE cognate_group = ?", g) >= 2)
@@ -466,8 +468,8 @@ class DataLayerTest {
                 "Peck_tʃuat7" to intArrayOf(102, 100, 60),
                 "Plague_tsɔi1" to intArrayOf(13, 13, 0),
                 "Sag_tʰia3" to intArrayOf(3, 3, 0),
-                "ServeRice_tiɔŋ1" to intArrayOf(31, 5, 13),
-                "Sluggish_xɔn" to intArrayOf(4, 4, 0),
+                "ServeRice_tiɔŋ1" to intArrayOf(36, 10, 13),
+                "Sluggish_xɔn" to intArrayOf(23, 23, 0),
                 "Squeeze_lat7" to intArrayOf(5, 5, 0),
                 "Wilt_iɔŋ1" to intArrayOf(3, 3, 0),
                 "All_kau1" to intArrayOf(8, 8, 0),
@@ -503,7 +505,10 @@ class DataLayerTest {
                 "Ridge_kʰɔm3" to intArrayOf(16, 14, 1),
                 "Ridge_kʰɔm5" to intArrayOf(68, 66, 23),
                 "Scald_lat8" to intArrayOf(106, 104, 6),
-                "Left_tso5" to intArrayOf(61, 60, 46)
+                "Left_tso5" to intArrayOf(61, 60, 46),
+                "Feed_poi1" to intArrayOf(7, 7, 0),
+                "Lame_lai1" to intArrayOf(3, 3, 0),
+                "Lame_lo1" to intArrayOf(2, 2, 0)
             )
             for ((g, want) in newGroups) {
                 assertEquals("$g 条数", want[0], scalar("SELECT COUNT(*) FROM cognates WHERE cognate_group = ?", g))
@@ -555,8 +560,8 @@ class DataLayerTest {
                 "Peck_tʃuat7" to "5:54,7:48",
                 "Plague_tsɔi1" to "1:13",
                 "Sag_tʰia3" to "3:3",
-                "ServeRice_tiɔŋ1" to "1:12,3:6,5:13",
-                "Sluggish_xɔn" to "1:4",
+                "ServeRice_tiɔŋ1" to "1:17,3:6,5:13",
+                "Sluggish_xɔn" to "1:23",
                 "Squeeze_lat7" to "7:5",
                 "Wilt_iɔŋ1" to "1:3",
                 "All_kau1" to "1:8",
@@ -592,7 +597,10 @@ class DataLayerTest {
                 "Ridge_kʰɔm3" to "3:16",
                 "Ridge_kʰɔm5" to "5:68",
                 "Scald_lat8" to "3:1,5:91,6:7,7:7",
-                "Left_tso5" to "5:61"
+                "Left_tso5" to "5:61",
+                "Feed_poi1" to "1:7",
+                "Lame_lai1" to "1:3",
+                "Lame_lo1" to "1:2"
             )
             for ((g, want) in newGroupTones) {
                 assertEquals("$g 调类分布", want, toneProfile(g))
@@ -1772,8 +1780,8 @@ class DataLayerTest {
     }
 
     /**
-     * 萍鄉片（贛西袁州）三點載入：重刊 siongdict.db 後 info 496 點、langs 619,724 條、
-     * COUNT(DISTINCT 字組) 125,474；蘆溪／萍鄉／上栗三點音典分區皆「湘贛－贛西－袁州」。
+     * 萍鄉片（贛西袁州）三點載入：重刊 siongdict.db 後 info 498 點、langs 624,021 條、
+     * COUNT(DISTINCT 字組) 125,771；蘆溪／萍鄉／上栗三點音典分區皆「湘贛－贛西－袁州」。
      */
     @Test
     fun pingxiangScopeLoaded() = runBlocking {
@@ -1790,7 +1798,7 @@ class DataLayerTest {
             fun scalar(sql: String, vararg args: String): Int =
                 db.rawQuery(sql, args).use { c -> c.moveToFirst(); c.getInt(0) }
 
-            assertEquals(496, scalar("SELECT COUNT(*) FROM info"))
+            assertEquals(498, scalar("SELECT COUNT(*) FROM info"))
             assertEquals(
                 "蘆溪／萍鄉／上栗三點須存在且音典分區為湘贛－贛西－袁州",
                 3,
@@ -1808,8 +1816,8 @@ class DataLayerTest {
                         "OR (簡稱 = '上栗' AND 語言 = '上栗話')"
                 )
             )
-            assertEquals(619724, scalar("SELECT COUNT(*) FROM langs"))
-            assertEquals(125474, scalar("SELECT COUNT(DISTINCT 字組) FROM langs"))
+            assertEquals(624021, scalar("SELECT COUNT(*) FROM langs"))
+            assertEquals(125771, scalar("SELECT COUNT(DISTINCT 字組) FROM langs"))
             assertEquals(1455, scalar("SELECT COUNT(*) FROM langs WHERE 語言 = '蘆溪'"))
             assertEquals(1729, scalar("SELECT COUNT(*) FROM langs WHERE 語言 = '萍鄉'"))
             assertEquals(1635, scalar("SELECT COUNT(*) FROM langs WHERE 語言 = '上栗'"))
@@ -1819,17 +1827,17 @@ class DataLayerTest {
     }
 
     /**
-     * 方言点画像端口（聚类分析的数据入口）：info 表 496 个方言点全部载入；
+     * 方言点画像端口（聚类分析的数据入口）：info 表 498 个方言点全部载入；
      * 分区非空；音典颜色符合 #RRGGBB / #AARRGGBB 或逗号分隔双色；長沙 实测颜色为 #148047；
      * 画像顺序按 (音典排序, 簡稱) 升序，保证画布与分区树顺序稳定。
      *
-     * 496 / 長沙颜色是查 real 库（2026-11-30）确认的版本事实，上游改数据后应同步核对再改断言。
+     * 498 / 長沙颜色是查 real 库（2026-12-13）确认的版本事实，上游改数据后应同步核对再改断言。
      */
     @Test
     fun dialectProfilesLoadFromInfo() = runBlocking {
         val profiles = data().lexicon.dialectProfiles()
 
-        assertEquals("info 表 496 个方言点都应载入画像", 496, profiles.size)
+        assertEquals("info 表 498 个方言点都应载入画像", 498, profiles.size)
         assertTrue(
             "簡稱不得为空：" + profiles.count { it.lang.isBlank() } + " 条",
             profiles.all { it.lang.isNotBlank() }
@@ -1878,6 +1886,7 @@ class DataLayerTest {
      * 同日第九轮 3 条（附录二十六）后库存 3,763 条 / 277 组；
      * 2026-11-30 本轮 50 条（9 个新组 43 条 + Greedy 并入 7 条）后库存 3,813 条 / 285 组；
      * 2026-12-01 第十一轮 194 条 3 组（附录二十八）后库存 4,007 条 / 288 组；
+     * 2026-12-13 第十二轮 107 条 3 组后库存 4,114 条 / 291 组；
      * 空注释 860（附录十九至二十八累计例外）；(lang, ipa) 重复对 71、共 154 行
      * （口径：同一 lang+ipa 出现多行的值数，其中跨组同键 50）。
      */
@@ -1915,8 +1924,8 @@ class DataLayerTest {
                     rows.joinToString(",")
                 }
 
-            assertEquals("cognates 全表 4,007 条", 4007, scalar("SELECT COUNT(*) FROM cognates"))
-            assertEquals("音类组 288 个", 288, scalar("SELECT COUNT(DISTINCT cognate_group) FROM cognates"))
+            assertEquals("cognates 全表 4,114 条", 4114, scalar("SELECT COUNT(*) FROM cognates"))
+            assertEquals("音类组 291 个", 291, scalar("SELECT COUNT(DISTINCT cognate_group) FROM cognates"))
             assertEquals(
                 "空注释 860 条（附录十九至二十八累计例外）",
                 860,
@@ -1931,9 +1940,9 @@ class DataLayerTest {
                 )
             )
             assertEquals(
-                "最大 id 4024（第八轮新增段 3040–3777 共 738 条 + 第九轮 3778–3780 共 3 条 + " +
-                    "0.5-rc.9 段 3781–3830 共 50 条 + 本轮 3831–4024 共 194 条）",
-                4024,
+                "最大 id 4131（第八轮新增段 3040–3777 共 738 条 + 第九轮 3778–3780 共 3 条 + " +
+                    "0.5-rc.9 段 3781–3830 共 50 条 + 第十一轮段 3831–4024 共 194 条 + 第十二轮段 4025–4131 共 107 条）",
+                4131,
                 scalar("SELECT MAX(id) FROM cognates")
             )
 
@@ -2072,12 +2081,12 @@ class DataLayerTest {
     }
 
     /**
-     * 同源词成员关系端口（聚类相似度的最小输入）：全表 4,007 条、417 个方言点、288 组、204 个义项；
+     * 同源词成员关系端口（聚类相似度的最小输入）：全表 4,114 条、423 个方言点、291 组、206 个义项；
      * 每条 groupId 必须以 semanticTag + "_" 开头；抽查 Pile_tsut7（25 条）与 Curse_ʃwien3（8 条）；
      * 端口结果须与 cognates.db 直读的 (lang, groupId, semanticTag) 三元组完全一致。
      *
-     * 4,007 / 417 / 288 / 204 与两组条数是查 real 库（2026-12-01，ADR-0005 附录十九至二十八累计、
-     * 第八轮 738 条 52 组 + 第九轮 3 条 + 第十一轮 194 条 3 组之后）确认的版本事实。
+     * 4,114 / 423 / 291 / 206 与两组条数是查 real 库（2026-12-13，ADR-0005 附录十九至二十八累计、
+     * 第八轮 738 条 52 组 + 第九轮 3 条 + 第十一轮 194 条 3 组 + 第十二轮 107 条 3 组之后）确认的版本事实。
      */
     @Test
     fun cognateMembershipsMatchDatabase() = runBlocking {
@@ -2085,10 +2094,10 @@ class DataLayerTest {
         d.maintenance.prepare()
         val memberships = d.cognateBook.memberships()
 
-        assertEquals("cognates 全表 4,007 条成员", 4007, memberships.size)
-        assertEquals("成员应覆盖 417 个方言点", 417, memberships.map { it.lang }.distinct().size)
-        assertEquals("成员应覆盖 288 个音类组", 288, memberships.map { it.groupId }.distinct().size)
-        assertEquals("成员应覆盖 204 个义项", 204, memberships.map { it.semanticTag }.distinct().size)
+        assertEquals("cognates 全表 4,114 条成员", 4114, memberships.size)
+        assertEquals("成员应覆盖 423 个方言点", 423, memberships.map { it.lang }.distinct().size)
+        assertEquals("成员应覆盖 291 个音类组", 291, memberships.map { it.groupId }.distinct().size)
+        assertEquals("成员应覆盖 206 个义项", 206, memberships.map { it.semanticTag }.distinct().size)
 
         assertTrue("lang 不得为空", memberships.all { it.lang.isNotBlank() })
         assertTrue("groupId 不得为空", memberships.all { it.groupId.isNotBlank() })
@@ -2218,7 +2227,7 @@ class DataLayerTest {
         assertEquals("默認門槛應排除 79 個無同源詞的點", 79, atDefault.excludedNoCognates)
         assertEquals("默認門槛應排除 206 個義項不足的點", 206, atDefault.excludedSparse)
         assertEquals(
-            "參與點 + 兩類排除應等於可見方言點 496",
+            "參與點 + 兩類排除應等於可見方言點 498",
             atDefault.visibleDialects,
             atDefault.points.size + atDefault.excludedNoCognates + atDefault.excludedSparse
         )
@@ -2337,20 +2346,20 @@ class DataLayerTest {
      * 共用同一個 scale。修正前 X 用「度」、Y 用「弧度」，兩軸相差 180/π ≈ 57.3 倍，真實 App 的圖被壓成
      * 約 1050×12.75 px 的橫帶、點幾乎全落在同一行、泰森多邊形退化成貫穿畫布的豎條。
      *
-     * 這裡用真實庫的 496 個方言點 + 真實離線底圖（2026-11-25 收窄後 12 省／20 環／1,325 頂點）
+     * 這裡用真實庫的 498 個方言點 + 真實離線底圖（2026-11-25 收窄後 12 省／20 環／1,325 頂點）
      * 跑 fitTransform(1074×1000, padding 12)：內容高寬比須等於兩軸弧度跨度比（誤差 < 1%）、
-     * contentHeight 必須 > 500 px、投影點不得共線；底圖框（108.0–117.2E／22.8–31.9N）內 474 點
-     * 須落在 contentBounds 內、框外 22 點須落在框外；Voronoi 單元格（直調 voronoiCells，不經 UI 過濾，
-     * 故仍以全部 496 點計算）必須全部裁剪在 contentBounds 內。
+     * contentHeight 必須 > 500 px、投影點不得共線；底圖框（108.0–117.2E／22.8–31.9N）內 475 點
+     * 須落在 contentBounds 內、框外 23 點須落在框外；Voronoi 單元格（直調 voronoiCells，不經 UI 過濾，
+     * 故仍以全部 498 點計算）必須全部裁剪在 contentBounds 內。
      */
     @Test
     fun mapProjectionKeepsGeographicProportion() = runBlocking {
         val d = data()
         d.maintenance.prepare()
         val profiles = d.lexicon.dialectProfiles()
-        assertEquals("方言點應為 496 個", 496, profiles.size)
+        assertEquals("方言點應為 498 個", 498, profiles.size)
         val located = profiles.filter { it.lon != null && it.lat != null }
-        assertEquals("496 個方言點的經緯度應全部有效", 496, located.size)
+        assertEquals("498 個方言點的經緯度應全部有效", 498, located.size)
 
         val shapes = MapAssets.load(InstrumentationRegistry.getInstrumentation().targetContext)
         assertEquals("離線底圖應有 12 個省級輪廓（2026-11-25 收窄後）", 12, shapes.size)
@@ -2381,8 +2390,8 @@ class DataLayerTest {
         )
 
         // 2) 底圖裁切框（108.0–117.2E／22.8–31.9N）：框內點必須落在 contentBounds 內，框外點必須落在框外
-        //    （允許 ±0.5 px 的浮點誤差）。2026-11-30 庫更新後 496 點中 474 點在框內、22 點在框外；
-        //    地圖頁只畫框內點（GeoMapView 以 visibleSiteIndices 過濾），但本測試的 Voronoi 仍直調全部 496 點。
+        //    （允許 ±0.5 px 的浮點誤差）。2026-12-13 庫更新後 498 點中 475 點在框內、23 點在框外；
+        //    地圖頁只畫框內點（GeoMapView 以 visibleSiteIndices 過濾），但本測試的 Voronoi 仍直調全部 498 點。
         val bounds = transform.contentBounds()
         val minLat = inverseMercatorY(transform.minMercatorY)
         val maxLat = inverseMercatorY(transform.maxMercatorY)
@@ -2411,8 +2420,8 @@ class DataLayerTest {
                 )
             }
         }
-        assertEquals("底圖收窄後框內站點應為 474 個（共 496 點）", 474, inBox)
-        assertEquals("底圖收窄後框外站點應為 22 個（共 496 點）", 22, outBox)
+        assertEquals("底圖收窄後框內站點應為 475 個（共 498 點）", 475, inBox)
+        assertEquals("底圖收窄後框外站點應為 23 個（共 498 點）", 23, outBox)
 
         // 3) 點不得共線：y 標準差要佔內容高度的相當比例，且不同 y 值要夠多。
         val ys = projected.map { it.second.toDouble() }
@@ -2431,10 +2440,10 @@ class DataLayerTest {
         assertTrue("不同 y 值的點應 > 100 個（實際 " + distinctY + "）", distinctY > 100)
 
         // 4) 泰森多邊形必須裁剪在 contentBounds 內，不能像修正前那樣鋪成貫穿畫布的豎條。
-        //    這裡直調 voronoiCells、傳入全部 496 點（不經 UI 的框內過濾），故單元格數量仍等於站點數；
-        //    框外 22 點的單元格會被裁剪掉（回傳空列表），框內點的單元格則完整落在 contentBounds 內。
+        //    這裡直調 voronoiCells、傳入全部 498 點（不經 UI 的框內過濾），故單元格數量仍等於站點數；
+        //    框外 23 點的單元格會被裁剪掉（回傳空列表），框內點的單元格則完整落在 contentBounds 內。
         val cells = voronoiCells(projected.map { PlanePoint(it.first, it.second) }, bounds)
-        assertEquals("Voronoi 單元格數量應等於站點數", 496, cells.size)
+        assertEquals("Voronoi 單元格數量應等於站點數", 498, cells.size)
         cells.forEachIndexed { index, cell ->
             for (vertex in cell) {
                 assertTrue(

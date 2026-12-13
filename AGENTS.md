@@ -1,17 +1,17 @@
 # AGENTS.md — 湘典 SiongDict 开发须知
 
-> 给在此仓库工作的 AI／开发者。**2026-12-01 汇总**，代码对应 `0.5-rc.10`。
+> 给在此仓库工作的 AI／开发者。**2026-12-13 汇总**，代码对应 `0.5-rc.11`。
 >
-> ⚠️ **本文件在仓库内、会随仓库一起公开** —— 所以这里只写可公开的事实：不含建置机绝对路径（`/Users/<使用者名>/…`）、
+> ⚠️ **本文件在仓库内、会随仓库一起公开**，所以这里只写可公开的事实：不含建置机绝对路径（`/Users/<使用者名>/…`）、
 > 不含任何签名凭证或其口令、不含未公开的个人资料。动代码、资料或发版之前先读一遍。
 
 ## 0. 现状速览
 
 - 原生 Android App（Kotlin + Jetpack Compose + Material 3），离线 SQLite FTS5 全文检索；唯一联网用途是启动时与手动「檢查更新」查 GitHub Release（不通时退到 Gitee Release；见 ADR-0009、§7.10），其余功能无需联网。
-- 语言约定：**开发文档一律用简体中文**（本文件、`CONTEXT.md`、`docs/adr/*`、交接文档与技能文档）；**面向使用者的前端内容用繁体中文**（App 界面文案、`README.md`、`CHANGELOG.md`、义类标签）——本项目以汉字研究为主，繁体是显示层标准；开发侧用简体提升效率。
-- 当前版本 **0.5-rc.10**：`versionCode 58`、`versionName "0.5-rc.10"`，只存在于 `app/build.gradle`（发版时统一改；文档与测试同步先行）。
+- 语言约定：**开发文档一律用简体中文**（本文件、`CONTEXT.md`、`docs/adr/*`、交接文档与技能文档）；**面向使用者的前端内容用繁体中文**（App 界面文案、`README.md`、`CHANGELOG.md`、义类标签）。本项目以汉字研究为主，繁体是显示层标准；开发侧用简体提升效率。
+- 当前版本 **0.5-rc.11**：`versionCode 59`、`versionName "0.5-rc.11"`，只存在于 `app/build.gradle`（发版时统一改；文档与测试同步先行）。**发版约定（2026-12-13 起）**：每次发布必须**同时推送并发布 Release（含 APK）到 GitHub 与 Gitee 两个平台**。
 - 线上仓库 `xiang9916/SiongDict`；`master` 是唯一分支，**没有** `develop`、也**没有** `.github/workflows`（无 CI）。
-- 资料规模：**496 个方言点**、**619,724 条读音**、125,474 组同音字；同源词 **288 组 / 4,007 条**（全数人工标注，无自动条目；2026-12-01 第十一轮 +194 条 / +3 组后；随 `0.5-rc.10` 发布）。
+- 资料规模：**498 个方言点**、**624,021 条读音**、125,771 组同音字；同源词 **291 组 / 4,114 条**（全数人工标注，无自动条目；2026-12-13 第十二轮 +107 条 / +3 组后；随 `0.5-rc.11` 发布）。
 - git 仓库根 = 本文件所在目录；父目录不是仓库，所有 git 命令都在本目录内执行。
 - `.git` 约 **9 MB**：2026-10-04 重写过一次历史，把非代码大档全部剔除（见 §7.8）。**该日之前的 clone 已与远端分岔，请重新 clone 后再推送。**
 - 全部读音资料来自 [汉字音典 MCPDict](https://github.com/osfans/MCPDict)。本项目只做三件事：筛选湘语相关方言点、重建检索索引、人工标注同源词。
@@ -149,7 +149,7 @@ docs/                        开发文档：ADR（docs/adr）与长期参考资�
 
 原因有两层：
 
-1. `app/src/main/assets/databases/` 整个目录不在仓库里 —— `.gitignore:10` 的 `*.db` 把两个数据库挡掉了；
+1. `app/src/main/assets/databases/` 整个目录不在仓库里，`.gitignore:10` 的 `*.db` 把两个数据库挡掉了；
 2. 建置期不校验 assets 是否存在。崩溃发生在执行期：`DatabaseFiles.copyAssetDatabase()` 找不到 `databases/siongdict.db` 会直接抛例外（见 `data/DatabaseFiles.kt`）。
 
 两个文件的性质不同：
@@ -242,7 +242,7 @@ cd MCPDict-master && git fetch && git checkout <新的 commit> && cd ../SiongDic
 同点同韵母的 `敦 ten1` 注释是「敦促」、与该组的「敦／竖起」不是一个词。本规则**不追溯存量**
 （现有 4,007 条成员中 860 条无注释，是当年按文献核定的；2026-10-13 与 2026-11-23 各有经维护者逐条核可的例外，分别见 ADR-0005 附录、附录二十三与附录二十四，2026-11-25 第八轮见附录二十五、第九轮见附录二十六（该轮 3 条均有注释，无空注例外）、第十一轮见附录二十八（该轮 194 条中 1 条空注，`Moss_tʃiu1` 江永允山 `tɕiau1`，维护者特批）），只约束新增。空注例外按批次登记：2026-11-23 第五轮 134 条中 111 条空注（`Cold_laŋ4` 93、`Cold_liaŋ4` 17、`Hit_tæ3` 1，附录二十三）、第六轮 84 条中 12 条空注（`Hang_gɔŋ2` 4、`Whole_dzon2` 4、`Spring_dzon2` 2、`Alley_laŋ6` 2，附录二十四）、2026-11-25 第八轮 738 条中 149 条空注（`Peck_tʃuat7` 60、`Left_tso5` 46、`Ridge_kʰɔm5` 23、`ServeRice_tiɔŋ1` 13、`Scald_lat8` 6、`Ridge_kʰɔm3` 1，附录二十五），均经用户逐条批准；空注总数由 587 经 698、710 增至 860。`Hit_tæ3` 合流候选已在 `docs/adr/0005-entries-must-have-gloss.md` 附录二十七结案（14 条属麻二读音不入组、3 条单列不收），库内 `Hit_tæ3` 仍 34 条 / 34 点、空注 33 不变。
 
-维护者另有一套本机技能（同韵母比较判归音类、桥字验证、人工编辑同源词、CSV 导出）——**不随仓库分发**，仓库内的 `tools/*.py` 才是唯一事实来源。
+维护者另有一套本机技能（同韵母比较判归音类、桥字验证、人工编辑同源词、CSV 导出），**不随仓库分发**，仓库内的 `tools/*.py` 才是唯一事实来源。
 
 ### 5.1 聚类分析数据流（「研究」入口）
 
@@ -323,7 +323,7 @@ export ANDROID_PREFS_ROOT="$PWD/publish/fakehome"
 # e5b27e90dd1f218fe47529bc7342ef21c1f9801155b0959e6f3dfb5db65bcc74
 ```
 
-**暂存一律放 `publish/`** —— macOS 开机时会清空 `/tmp`，放在 `publish/` 的 APK 与数据库备份才能留到下一次发版（`publish/` 已 gitignore，不进仓库）。
+**暂存一律放 `publish/`**：macOS 开机时会清空 `/tmp`，放在 `publish/` 的 APK 与数据库备份才能留到下一次发版（`publish/` 已 gitignore，不进仓库）。
 
 **上传用的档名必须是纯 ASCII。** `gh release` 不会报错，但会把非 ASCII 档名吃掉一大截：2026-10-05 用 `publish/湘典-debug-0.4-rc.5.apk` 上传，asset 名称变成 `-debug-0.4-rc.5.apk`，得删掉重传。一律先复制成 `publish/<version>.apk` 再上传。
 
@@ -470,7 +470,7 @@ debug keystore 是**每台机器各自生成**的（`~/.android/debug.keystore`�
 9. **lint 目前 0 errors / 24 warnings，全部属于「已知可接受」**：7 条 GradleDependency（3 条应用依赖 + 4 条测试依赖/BOM 的版本提示，版本有意固定）、10 条启动图标形状、5 条 round 图标与方图标内容重复、2 条自适应图标缺 monochrome。发版不阻塞；要清掉它们需单独评估图标品牌与依赖升级，不要顺手改。
 10. **本 App 唯一的联网用途是「檢查更新」。** 启动时与「關於」面板手动点按时先 GET `https://api.github.com/repos/xiang9916/SiongDict/releases/latest`，GitHub 失败再 GET `https://gitee.com/api/v5/repos/xiang9916/SiongDict/releases/latest`（两家都是匿名公开 GET，**代码里不得出现任何 API key／token**；连接 5 秒、读取 8 秒，失败静默、不自动下载安装，见 ADR-0009）；结果来源记在 `AppPrefs.KEY_UPDATE_SOURCE`，点按打开与来源一致的 Release 页。`INTERNET` 权限只为此存在。除此之外全部离线，不要为其他功能加联网。
 11. **`app/src/main/assets/maps/provinces.json` 是派生产物，不要提交上游原件。** 它由 `tools/build_map.py` 从 MCPDict 的 `china.json` 裁切简化而来（bbox 108.0–117.2／22.8–31.9、容差 0.005°）；上游 `china.json`（约 928 KB）与任何原始 geojson 一律只留本机（§1）。要改底图就改脚本重跑，不要手改 JSON。地图页全程离线：别加线上图砖、第三方地图库或任何联网请求（唯一联网用途见第 10 条）。
-12. **「搜释义」不能退回 `註釋 MATCH`。** FTS5 `unicode61` 把连续汉字当成一个 token，`註釋 MATCH '东西'` 只命中 256 行，而子串实际有 916 行——所以要 `instr(註釋, ?)` 全表扫；注释里的 `~` 还要 `REPLACE` 成该条字组的本字（取 `字組` 第一个空白分段，多字组只有 92 行、属近似）。每个查询最多展开 4 组字形变体、结果上限 2,000 条，保持 `ORDER BY 排序`。详见 ADR-0011。
+12. **「搜释义」不能退回 `註釋 MATCH`。** FTS5 `unicode61` 把连续汉字当成一个 token，`註釋 MATCH '东西'` 只命中 256 行，而子串实际有 916 行，所以要 `instr(註釋, ?)` 全表扫；注释里的 `~` 还要 `REPLACE` 成该条字组的本字（取 `字組` 第一个空白分段，多字组只有 92 行、属近似）。每个查询最多展开 4 组字形变体、结果上限 2,000 条，保持 `ORDER BY 排序`。详见 ADR-0011。
 
 ## 8. 自动清理缓存与构建产物（瘦身规范）
 
@@ -480,7 +480,3 @@ debug keystore 是**每台机器各自生成**的（`~/.android/debug.keystore`�
   - `publish/gradle-home/`、`.gradle/`、`.kotlin/`、`build/`、`app/build/`：Gradle 与 Kotlin 构建缓存及中间产物，随时可重新生成。
 - **必须保留**：`publish/fakehome/` 中的签名配置，以及 `publish/` 下的发布记录、脚本与 APK 等明确留档文件（红线见 §1）。
 - **严禁提交**：任何构建缓存或模拟器镜像都不进 Git；清理后确认 `git status` 只留本次源码／文档改动再收工。
-
----
-
-*本文件由维护者与 AI 协作维护。改动项目结构、管线或发版流程时，请一并更新这里。*
