@@ -8,7 +8,8 @@
 ## 0. 现状速览
 
 - 原生 Android App（Kotlin + Jetpack Compose + Material 3），离线 SQLite FTS5 全文检索；唯一联网用途是启动时与手动「檢查更新」查 GitHub Release（不通时退到 Gitee Release；见 ADR-0009、§7.10），其余功能无需联网。
-- 语言约定：**开发文档一律用简体中文**（本文件、`CONTEXT.md`、`docs/adr/*`、交接文档与技能文档）；**面向使用者的前端内容用繁体中文**（App 界面文案、`README.md`、`CHANGELOG.md`、义类标签）。本项目以汉字研究为主，繁体是显示层标准；开发侧用简体提升效率。
+- 语言约定：**开发文档一律用简体中文**（本文件、`DESIGN.md`、`CONTEXT.md`、`docs/adr/*`、交接文档与技能文档）；**面向使用者的前端内容用繁体中文**（App 界面文案、`README.md`、`CHANGELOG.md`、义类标签）。本项目以汉字研究为主，繁体是显示层标准；开发侧用简体提升效率。
+- **前端设计规范**：统一色彩、排版、圆角、间距、组件与画布规范见根目录 [DESIGN.md](./DESIGN.md)，所有 UI 新增与重构须与之保持一致。
 - 当前版本 **0.5-rc.11**：`versionCode 59`、`versionName "0.5-rc.11"`，只存在于 `app/build.gradle`（发版时统一改；文档与测试同步先行）。**发版约定（2026-12-13 起）**：每次发布必须**同时推送并发布 Release（含 APK）到 GitHub 与 Gitee 两个平台**。
 - 线上仓库 `xiang9916/SiongDict`；`master` 是唯一分支，**没有** `develop`、也**没有** `.github/workflows`（无 CI）。
 - 资料规模：**498 个方言点**、**624,021 条读音**、125,771 组同音字；同源词 **291 组 / 4,114 条**（全数人工标注，无自动条目；2026-12-13 第十二轮 +107 条 / +3 组后；随 `0.5-rc.11` 发布）。
@@ -80,7 +81,8 @@ app/src/main/java/org/siongdict/app/
   ui/UiText.kt               显示层文本工具（简体渲染、字组标题；disp 读 LocalDisplayPreferences）
   ui/LocalPreferences.kt     显示偏好与更新状态的 CompositionLocal 注入点（默认降级实例）
   ui/icons/SiongIcons.kt     内联图标（两个 Material 图标 + 自绘「研究」放大镜原子图；替代 material-icons-extended）
-  ui/theme/Theme.kt          品牌色与 Material 3 主题（护眼底色读 LocalDisplayPreferences）
+  ui/components/SiongComponents.kt 共享基础组件（SiongDialogShell、SiongEmptyState、SiongPillBadge、MarkdownDocument；见 DESIGN.md）
+  ui/theme/Theme.kt          统一设计系统（浅色/护眼/深色三套语义色板、SiongExtendedColors、排版与圆角；见 DESIGN.md）
   ui/SearchViewModel.kt      检索、分组、方言筛选（构造注入数据端口，普通 ViewModel）；聚类入口委托 ClusterSession
   ui/SearchViewModelFactory.kt 生产装配（LocalData → 三个端口注入 ViewModel）
   ui/CognateExport.kt        同源词 CSV 导出
