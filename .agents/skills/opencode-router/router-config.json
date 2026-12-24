@@ -1,0 +1,38 @@
+{
+  "explore": {
+    "model": "opencode-go/hy4-flash",
+    "variant": "none",
+    "reasoning_effort": "none",
+    "timeout_sec": 90,
+    "max_context_hint": 983040
+  },
+  "coder": {
+    "model": "opencode-go/deepseek-v4.1-flash",
+    "variant": "high",
+    "reasoning_effort": "high",
+    "timeout_sec": 300,
+    "max_context_hint": 1000000,
+    "max_fix_rounds": 2
+  },
+  "fallback_chain": [
+    {
+      "name": "fallback_1_deepseek_free",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "variant": "high",
+      "reasoning_effort": "high",
+      "timeout_sec": 300,
+      "max_context_hint": 200000
+    },
+    {
+      "name": "fallback_2_unlimited_free",
+      "model": "opencode/hy4-flash-free",
+      "variant": "high",
+      "reasoning_effort": "high",
+      "timeout_sec": 300,
+      "max_context_hint": 983040
+    }
+  ],
+  "max_output_chars": 1800,
+  "opencode_server_url": "http://127.0.0.1:4096",
+  "log_dir": "/tmp/opencode-router-logs"
+}
