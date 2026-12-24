@@ -29,3 +29,9 @@ sim.html
 signingkey.jks
 .DS_Store
 .dsh-reports/
+
+# Secrets & private notes (public repo safeguard)
+.env
+.env.*
+!.env.example
+*.private.md

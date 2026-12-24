@@ -1,6 +1,7 @@
 package org.siongdict.app
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -46,6 +47,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Log.i("SiongDictLicense", "${BuildConfig.LICENSE_NAME} (${BuildConfig.LICENSE_ID}); " +
+            "assets/${BuildConfig.LICENSE_ASSET}, assets/${BuildConfig.LICENSE_NOTICE_ASSET}")
         // 简体渲染的开关与字表必须在首帧之前就位，否则会闪一下繁体
         displayPreferences.init()
         updateStatus.init()

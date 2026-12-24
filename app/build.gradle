@@ -4,6 +4,10 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 
+def mitncAssetsDir = layout.buildDirectory.dir("generated/mitncAssets").get().asFile
+def mitncLicense = rootProject.file("LICENSE")
+def mitncNotice = rootProject.file("CLAUDE.md")
+
 android {
     namespace 'org.siongdict.app'
     compileSdk 35
@@ -15,6 +19,16 @@ android {
         versionCode 59
         versionName "0.5-rc.11"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField "String", "LICENSE_ID", '"LicenseRef-MITNC-1.0"'
+        buildConfigField "String", "LICENSE_NAME", '"MITNC-1.0"'
+        buildConfigField "String", "LICENSE_ASSET", '"LICENSE"'
+        buildConfigField "String", "LICENSE_NOTICE_ASSET", '"CLAUDE.md"'
+    }
+
+    sourceSets {
+        main {
+            assets.srcDir(mitncAssetsDir)
+        }
     }
 
     buildTypes {
@@ -34,6 +48,7 @@ android {
 
     buildFeatures {
         compose true
+        buildConfig true
     }
 
     testOptions {
@@ -65,4 +80,38 @@ dependencies {
     // ── JVM 单元测试（不需要模拟器；不进对外发布的 APK）──
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3'
+}
+
+// 根目录的 LICENSE 与 CLAUDE.md 由构建任务复制到生成的 assets 目录，不写入 git 跟踪路径。
+tasks.register("prepareMitncAssets", Sync) {
+    from(mitncLicense)
+    from(mitncNotice)
+    into(mitncAssetsDir)
+    doFirst {
+        if (!mitncLicense.isFile() || !mitncNotice.isFile()) {
+            throw new GradleException("MITNC-1.0 构建需要仓库根目录的 LICENSE 与 CLAUDE.md")
+        }
+    }
+}
+
+def mitncVerifyScript = rootProject.file("tools/verify_apk_mitnc.py")
+["Debug", "Release"].each { variant ->
+    tasks.register("verify${variant}MitncApk", Exec) {
+        group = "verification"
+        description = "校验 ${variant} APK 的 MITNC-1.0 随附声明与标识"
+        commandLine "python3", mitncVerifyScript.absolutePath,
+            layout.buildDirectory.dir("outputs/apk/${variant.toLowerCase()}").get().asFile.absolutePath
+    }
+}
+
+tasks.configureEach {
+    if (name == "preBuild") {
+        dependsOn("prepareMitncAssets")
+    }
+    if (name == "assembleDebug") {
+        finalizedBy("verifyDebugMitncApk")
+    }
+    if (name == "assembleRelease") {
+        finalizedBy("verifyReleaseMitncApk")
+    }
 }

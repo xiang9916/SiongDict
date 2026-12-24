@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(**)",
+      "Grep(**)",
+      "Glob(**)",
+      "Bash(*)"
+    ]
+  }
+}

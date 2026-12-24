@@ -113,7 +113,13 @@ python3 tools/cognate_pipeline.py  # cognates.db（同源詞庫）
 
 ## 十、授權
 
-本應用採用 MIT 授權，資料庫內容的版權歸漢字音典項目及 respective 字表貢獻者所有。
+本應用自有的程式碼、文件與資料採用 **MIT + No Claude License（MITNC-1.0）**，SPDX 標識 `LicenseRef-MITNC-1.0`，全文見 [LICENSE](LICENSE)（上游：<https://github.com/the-shop/mitnc>）。
+
+以下內容不適用 MITNC-1.0，保留上游原始授權：
+
+● **自 [osfans/MCPDict](https://github.com/osfans/MCPDict) 拉取或派生的音典資料**：`siongdict.db`（`tools/build_db.py` 由 MCPDict 字表生成）、`variants.json`、`t2s.json`、`maps/provinces.json`，依 MCPDict 的 MIT 授權，原文見 [LICENSE-MCPDict](LICENSE-MCPDict)；其中源自 MCPDict 所附 OpenCC 字表的部分另依 OpenCC 的 Apache-2.0 授權。字表內容的版權歸漢字音典項目及相應字表貢獻者所有。
+
+● **源自 MCPDict 的程式碼**：本專案自 MCPDict fork 而來，上游程式碼依 MIT 條款保留原版權聲明（[LICENSE-MCPDict](LICENSE-MCPDict)）。
 
 ## 附錄：收錄的方言分區
 

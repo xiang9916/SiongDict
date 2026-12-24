@@ -22,6 +22,8 @@ import json
 import os
 import sys
 
+from mitnc_guard import enforce_mitnc_guard
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 MCPDICT = os.path.normpath(os.path.join(SCRIPT_DIR, "..", "..", "MCPDict-master"))
 OPENCC = os.path.normpath(os.path.join(MCPDICT, "app", "src", "main", "assets", "opencc"))
@@ -122,4 +124,5 @@ def build():
 
 
 if __name__ == "__main__":
+    enforce_mitnc_guard()
     build()

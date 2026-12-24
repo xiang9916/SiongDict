@@ -30,6 +30,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 
 from ipa_parser import parse_ipa, get_tone_category
+from mitnc_guard import enforce_mitnc_guard
 
 DEFAULT_DB = os.path.normpath(
     os.path.join(SCRIPT_DIR, "..", "app", "src", "main", "assets", "databases", "siongdict.db")
@@ -592,4 +593,5 @@ def main():
 
 
 if __name__ == "__main__":
+    enforce_mitnc_guard()
     main()

@@ -17,6 +17,8 @@ import sqlite3
 import sys
 from collections import defaultdict
 
+from mitnc_guard import enforce_mitnc_guard
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_MCPDICT_DIR = os.path.normpath(
     os.path.join(SCRIPT_DIR, "..", "..", "MCPDict-master", "tools", "tables")
@@ -299,4 +301,5 @@ def main():
 
 
 if __name__ == "__main__":
+    enforce_mitnc_guard()
     main()

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.launch
+import org.siongdict.app.BuildConfig
 import org.siongdict.app.data.AppInfo
 import org.siongdict.app.data.UpdateChecker
 import org.siongdict.app.data.UpdateSource
@@ -130,6 +131,12 @@ internal fun InfoDialog(
                 ) {
                     // 檢查更新：启动时已自动查过一次，这里可手动重试；有新版本时点按打开 Release 页。
                     UpdateRow(currentVersion = currentVersion)
+
+                    Text(
+                        text = "${disp("授權")}：${BuildConfig.LICENSE_NAME} (${BuildConfig.LICENSE_ID})",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     AboutActionRow(
                         text = "重置資料庫",

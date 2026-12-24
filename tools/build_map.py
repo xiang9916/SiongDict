@@ -15,6 +15,8 @@ import math
 import os
 import sys
 
+from mitnc_guard import enforce_mitnc_guard
+
 MCPDICT_CHINA = os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
     "..", "..", "MCPDict-master", "app", "src", "main", "assets", "maps", "china.json",
@@ -183,4 +185,5 @@ def main():
 
 
 if __name__ == "__main__":
+    enforce_mitnc_guard()
     main()
