@@ -45,6 +45,7 @@ import org.siongdict.app.analysis.ClusterPartition
 import org.siongdict.app.analysis.ClusterPoint
 import org.siongdict.app.analysis.groupedLayout3D
 import org.siongdict.app.analysis.lerpLayout
+import org.siongdict.app.ui.theme.SiongTheme
 import kotlin.math.sqrt
 
 /** 单指旋转灵敏度：每像素多少度。 */
@@ -98,6 +99,9 @@ internal fun ClusterMap(
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.primary,
     )
+    // 选中节点外晕与描边环随三套主题自动换色，避免浅色／护眼／深色下白圈或黑圈失真。
+    val selectionHalo = SiongTheme.colors.selectionHalo
+    val selectionRing = SiongTheme.colors.selectionRing
 
     // 结果变化时重置视角，避免沿用上一批点的视窗。
     val points = result.points
@@ -346,16 +350,16 @@ internal fun ClusterMap(
                 }
                 if (index == selectedIndex) {
                     drawCircle(
-                        color = Color.White,
+                        color = selectionHalo,
+                        radius = nodeRadius + 3.dp.toPx(),
+                        center = center,
+                        style = Stroke(width = 4.dp.toPx()),
+                    )
+                    drawCircle(
+                        color = selectionRing,
                         radius = nodeRadius + 1.5.dp.toPx(),
                         center = center,
                         style = Stroke(width = 2.dp.toPx()),
-                    )
-                    drawCircle(
-                        color = Color.Black.copy(alpha = 0.55f),
-                        radius = nodeRadius + 2.5.dp.toPx(),
-                        center = center,
-                        style = Stroke(width = 0.8.dp.toPx()),
                     )
                 }
             }
