@@ -15,11 +15,11 @@ description: "判读一个方言点的某个韵母主要对应中古十六摄的
 
 ## 步骤
 
-1. **切分韵母**：用主技能 `linguistics-zh` 的 `scripts/ipa_parser.py`（`$SKILLS/linguistics-zh/scripts/ipa_parser.py`，`$SKILLS` 指当前技能根目录）的 `parse_ipa()` 取 (声母, 韵母, 声调)，再用 `get_tone_category()` 得调类。IPA 的 `ã` 等鼻化元音是「基字 + U+0303」分解形式，SQL 里必须用分解形式；比较前先做 NFD 归一。
+1. **切分韵母**：用仓库 `tools/ipa_parser.py` 的 `parse_ipa()` 取 (声母, 韵母, 声调)，再用 `get_tone_category()` 得调类。IPA 的 `ã` 等鼻化元音是「基字 + U+0303」分解形式，SQL 里必须用分解形式；比较前先做 NFD 归一。
 2. **取同韵母字全集**：在 `app/src/main/assets/databases/siongdict.db` 的 `langs_content`（只读，`c1`＝方言点、`c2`＝读音）取全部行，再用 `parse_ipa()` 过滤 `韵母 == 目标韵母`（**不限声调**），按调类分桶。
-   **直接用现成命令**（2026-11-24 起，主技能提供同韵母取证原语，三件事一次做完）：
+   **直接用现成命令**（底座 `linguistics-zh` 提供同韵母取证原语，三件事一次做完）：
    ```bash
-   python3 $SKILLS/linguistics-zh/scripts/rhyme_check.py \
+   python3 .agents/skills/linguistics-zh/scripts/rhyme_check.py \
        --db app/src/main/assets/databases/siongdict.db \
        finals --lang <方言点> --ipa <读音或韵母> --limit 8
    ```
@@ -63,7 +63,6 @@ description: "判读一个方言点的某个韵母主要对应中古十六摄的
 ## 参考
 
 - `references/16摄206韵.md`：《廣韻》206 韵按十六摄归类总表（平上去入）、各摄所含韵目、代表字、常见合流提示。
-- 主技能 `linguistics-zh`（本机在 `$SKILLS/linguistics-zh/`）：`scripts/ipa_parser.py`（切分）、
-  `scripts/rhyme_check.py finals`（同韵母取证，本技能第 2 步直接调用）、`references/rhyme-verification.md`
-  （判归音类的完整判据与坑）。**库结构、IPA 口径、SQL 模板都以主技能的 references 为准**，本技能不复制那部分。
+- 共享底座 `linguistics-zh`（`.agents/skills/linguistics-zh/`）：`scripts/rhyme_check.py finals`（同韵母取证，本技能第 2 步直接调用）、`references/database-schema.md` 与 `references/ipa-parsing.md`；IPA 切分直接用仓库 `tools/ipa_parser.py`。
+- 批量同韵母判归音类：`linguistics-rhyme-classify`（`.agents/skills/linguistics-rhyme-classify/references/rhyme-verification.md`）。
 - 项目内依据：`docs/adr/0005-entries-must-have-gloss.md`（入组判据）、`docs/adr/0007-dialect-scope.md`（方言点范围）、`AGENTS.md` §5（组名与音类标签规则）。

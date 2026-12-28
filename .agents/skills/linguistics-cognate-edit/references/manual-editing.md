@@ -41,12 +41,12 @@ WHERE 字組 MATCH '藏' AND 語言 = '天柱竹林';
 | `註釋` | `note` |
 | `排序` | `sort_key` |
 
-`initial` / `final` / `tone_cat` 要用 `scripts/ipa_parser.py` 解析 `读音` 得到。
-**别手工算**，用 `scripts/rhyme_check.py sql` 直接生成 INSERT，四个字段一次算好：
+`initial` / `final` / `tone_cat` 要用仓库 `tools/ipa_parser.py` 解析 `读音` 得到。
+**别手工算**，用 `.agents/skills/linguistics-zh/scripts/rhyme_check.py sql` 直接生成 INSERT，四个字段一次算好：
 
 ```bash
-python3 scripts/rhyme_check.py --db <siongdict.db> sql \
-    --cand cand.tsv --group Press_gin6 --label 按压 > insert.sql
+python3 .agents/skills/linguistics-zh/scripts/rhyme_check.py --db <siongdict.db> sql \
+    --cand cand.tsv --group Press_gin6 --label 按壓 > publish/insert.sql
 ```
 
 ## 新增单条条目
@@ -209,6 +209,7 @@ ORDER BY semantic_label, cognate_group, sort_key;
 
 ## 相关
 
-- 判定读音属于哪个音类 → `rhyme-verification.md`
-- 字段含义 → `database-schema.md`
-- 为什么会丢数据 → `troubleshooting.md`
+- 判定读音属于哪个音类 → `linguistics-rhyme-classify`（`.agents/skills/linguistics-rhyme-classify/references/rhyme-verification.md`）
+- 字段含义 → `.agents/skills/linguistics-zh/references/database-schema.md`
+- 故障排查 → `.agents/skills/linguistics-zh/references/troubleshooting.md`
+- 整库重建管线 → `linguistics-cognate-pipeline`

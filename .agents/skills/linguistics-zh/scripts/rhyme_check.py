@@ -62,10 +62,11 @@ def load_ipa_parser(explicit=None):
     if explicit:
         candidates.append(explicit)
     candidates.append(os.path.join(SCRIPT_DIR, "ipa_parser.py"))
-    # 也允许从工作区的 tools/ 载入
-    for root in _ancestors(os.getcwd()):
-        candidates.append(os.path.join(root, "tools", "ipa_parser.py"))
-        candidates.append(os.path.join(root, "SiongDict", "tools", "ipa_parser.py"))
+    # 也允许从仓库根目录或当前工作区的 tools/ 载入
+    for base in (SCRIPT_DIR, os.getcwd()):
+        for root in _ancestors(base):
+            candidates.append(os.path.join(root, "tools", "ipa_parser.py"))
+            candidates.append(os.path.join(root, "SiongDict", "tools", "ipa_parser.py"))
     for path in candidates:
         if path and os.path.exists(path):
             spec = importlib.util.spec_from_file_location("ipa_parser", path)

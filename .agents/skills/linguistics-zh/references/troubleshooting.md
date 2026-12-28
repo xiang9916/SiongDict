@@ -88,16 +88,12 @@ App 根本不读它们。
 
 ## 七、跨机器路径失效
 
-**症状**：文档里的 `~/.agents/skills/linguistics-zh/…` 打不开；或脚本里的默认路径指向
-`/Users/<某人>/…`。
+**症状**：文档里的 `~/.agents/skills/linguistics-zh/…` 或 `~/.dsh/skills/…` 打不开；或脚本里的默认路径指向某台机器的家目录。
 
-**根因**：技能装在两套位置（`~/.agents/skills/` 与 `~/.dsh/skills/`），旧文档写的是前者。
-2026-11-24 实测：**本机技能在 `~/.dsh/skills/`**，`~/.agents/skills/` 下没有这个技能。
+**根因**：技能早期分散在各机器用户目录下，路径不统一。现已全部迁入仓库 `.agents/skills/` 成为项目级技能。
 
-**处置**：引用同技能内文件一律用**相对本技能的路径**（`scripts/ipa_parser.py`、
-`references/database-schema.md`），别写 `~/.agents/…` 或绝对家目录。
-`rhyme_check.py` 的 `load_ipa_parser` 已按「同目录 → `--ipa-parser` → 向上找 `tools/ipa_parser.py`」
-三级回落，正常情况不需要额外参数。
+**处置**：引用技能内文件统一使用相对仓库根路径（如 `.agents/skills/linguistics-zh/references/database-schema.md`）或相对本技能路径；`ipa_parser.py` 与 `cognate_pipeline.py` 直接使用仓库 `tools/` 下的原件。
+`rhyme_check.py` 的 `load_ipa_parser` 会自动沿脚本所在目录与当前工作区向上查找 `tools/ipa_parser.py`，正常情况不需要额外参数。
 
 ## 八、App 里「搜同源」灰掉了
 
@@ -106,7 +102,7 @@ App 根本不读它们。
 **根因**：`cognates.db` 缺失或损坏。它是**可选库**：App 只记一条 warn、
 「搜同源」停用，不会崩（`DatabaseFiles.copyCognateDatabase()`）。
 
-**处置**：按 `cognate-pipeline.md` 重建，放进 `app/src/main/assets/databases/`，重新出包。
+**处置**：按 `linguistics-cognate-pipeline` 重建，放进 `app/src/main/assets/databases/`，重新出包。
 注意 `.gitignore` 的 `*.db` 会让 `git add` 静默跳过它，**这个库只在本机存在**，不进版本控制。
 
 ## 九、跨机器安装报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`
@@ -119,5 +115,5 @@ App 根本不读它们。
 ## 相关
 
 - 表结构 → `database-schema.md`
-- 管线各步 → `cognate-pipeline.md`
-- 改库模板 → `manual-editing.md`
+- 管线各步与重建 → `linguistics-cognate-pipeline`（`.agents/skills/linguistics-cognate-pipeline/references/cognate-pipeline.md`）
+- 人工改库模板 → `linguistics-cognate-edit`（`.agents/skills/linguistics-cognate-edit/references/manual-editing.md`）

@@ -1,25 +1,15 @@
 # 子功能：同源词库重建管线
 
-`scripts/cognate_pipeline.py` 是仓库 `tools/cognate_pipeline.py` 的**同版本快照**（2026-11-09 版，
-595 行，纯标准库）。管线读 `siongdict.db`，**整库重建** `cognates.db`：
+直接运行仓库根目录的 `tools/cognate_pipeline.py`（纯标准库，依赖同目录 `tools/ipa_parser.py`），**不在技能目录保留脚本快照**。管线读 `siongdict.db`，**整库重建** `cognates.db`：
 先 `os.remove()` 目标文件，只把 `source='manual'` 的行搬回来。
 
-> **同版本约束**：`scripts/` 里的副本只用于本机工作流，仓库 `tools/` 才是唯一事实来源。
-> 两边任何一边改了，先同步再跑，并用 `md5 -q` 对比确认：
-> ```bash
-> diff -q tools/cognate_pipeline.py scripts/cognate_pipeline.py   # 应无输出
-> diff -q tools/ipa_parser.py        scripts/ipa_parser.py        # 应无输出
-> ```
-> 2026-11-24 实测两边一致：`cognate_pipeline.py` `fefef17b48d6f9108d19201875a76b60`、
-> `ipa_parser.py` `46e340503d75ab049d30a9d0f28f7e41`。**md5 会随版本变，别把它当常量校验**，
-> 只用来判断「这次有没有同步到」。
-
 ```bash
-python3 scripts/cognate_pipeline.py --db <siongdict.db> --output <cognates.db>
+python3 tools/cognate_pipeline.py \
+  --db app/src/main/assets/databases/siongdict.db \
+  --output app/src/main/assets/databases/cognates.db
 ```
 
-`--db` 与 `--output` 默认按脚本位置向上推断（`SCRIPT_DIR/../app/src/main/assets/databases/`），
-在本技能目录里跑会指向不存在的路径。**永远显式传**，否则 `sqlite3.connect()` 会先建 0 字节空库再报错。
+**建议始终显式传 `--db` 与 `--output`**，避免工作目录不对时 `sqlite3.connect()` 先建出 0 字节空库再报错。
 
 ## 一、六步流程（`build_cognates_db()`）
 
@@ -105,7 +95,8 @@ WHERE g.member_count <> x.n OR g.dialect_count <> x.d;"
 
 ## 相关
 
-- 表结构 → `database-schema.md`
+- 表结构 → `.agents/skills/linguistics-zh/references/database-schema.md`
 - 桥字算法细节 → `bridge-verification.md`
-- 人工增删改 → `manual-editing.md`
-- IPA 切分 → `ipa-parsing.md`
+- 人工增删改 → `linguistics-cognate-edit`（`.agents/skills/linguistics-cognate-edit/references/manual-editing.md`）
+- IPA 切分 → `.agents/skills/linguistics-zh/references/ipa-parsing.md`
+- 故障排查 → `.agents/skills/linguistics-zh/references/troubleshooting.md`

@@ -46,4 +46,4 @@ md5 -q app/src/main/assets/databases/siongdict.db
 ## 参考
 
 - `references/data-update.md`：完整原理（blobless + sparse 检出、改名识别、重建可复现性验证与常见坑）。
-- 同源词库重建、判归音类与手工编辑见 `linguistics-zh`。
+- 整库重建 `cognates.db` → `linguistics-cognate-pipeline`；人工写库与方言改名修引用 → `linguistics-cognate-edit`；批量判归音类 → `linguistics-rhyme-classify`；表结构与只读查询 → `linguistics-zh`。

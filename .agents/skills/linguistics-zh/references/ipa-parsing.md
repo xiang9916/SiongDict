@@ -1,8 +1,6 @@
 # 子功能：IPA 解析
 
-`scripts/ipa_parser.py`（119 行，纯标准库，仓库 `tools/ipa_parser.py` 的同版本快照）
-把 MCPDict 的一条读音切成 **声母 / 韵母 / 调类** 三段。它是桥字表、同源词 `initial/final/tone_cat`
-三列、以及 `rhyme_check.py` 全部判定的输入口径：**改它等于改全库所有派生字段**。
+仓库 `tools/ipa_parser.py`（纯标准库，唯一事实源）把 MCPDict 的一条读音切成 **声母 / 韵母 / 调类** 三段。它是桥字表、同源词 `initial/final/tone_cat` 三列、以及 `rhyme_check.py` 全部判定的输入口径：**改它等于改全库所有派生字段**。
 
 ```python
 from ipa_parser import parse_ipa, get_tone_category
@@ -73,7 +71,7 @@ normalize_reading(ipa)   # 圈码 ①→数字、去掉上标调值、去括号
 
 ```bash
 python3 -c "
-import sys; sys.path.insert(0,'scripts')
+import sys; sys.path.insert(0,'tools')
 from ipa_parser import parse_ipa
 for s in ['tsʰən3','dzʱa2','tɕʰi1','ȶa5','ʔa1','ẽ3']:
     print(s, parse_ipa(s))
@@ -81,7 +79,7 @@ for s in ['tsʰən3','dzʱa2','tɕʰi1','ȶa5','ʔa1','ẽ3']:
 # 全库解析失败率（应为 0；非 0 说明新规则与前缀顺序冲突）
 python3 - <<'PY'
 import sqlite3, sys
-sys.path.insert(0, 'scripts')
+sys.path.insert(0, 'tools')
 from ipa_parser import parse_ipa
 c = sqlite3.connect('file:app/src/main/assets/databases/siongdict.db?mode=ro', uri=True)
 rows = c.execute("SELECT 讀音 FROM langs").fetchall()
@@ -93,6 +91,6 @@ PY
 
 ## 相关
 
-- 桥字表怎么用它 → `bridge-verification.md`
-- 同韵母判定（`rhyme_check.py finals`）→ `rhyme-verification.md`
+- 桥字表怎么用它 → `linguistics-cognate-pipeline`（`.agents/skills/linguistics-cognate-pipeline/references/bridge-verification.md`）
+- 批量同韵母判归音类 → `linguistics-rhyme-classify`（`.agents/skills/linguistics-rhyme-classify/references/rhyme-verification.md`）
 - 表里 `initial/final/tone_cat` 三列含义 → `database-schema.md`

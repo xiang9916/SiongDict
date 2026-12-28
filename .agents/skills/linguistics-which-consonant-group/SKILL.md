@@ -17,7 +17,7 @@ description: "判读一个方言点的某个声母主要对应中古三十六字
 
 ## 步骤
 
-1. **切分声母**：用 `linguistics-zh` 的 `scripts/ipa_parser.py`（`$SKILLS/linguistics-zh/scripts/ipa_parser.py`）的 `parse_ipa()` 取 `(声母, 韵母, 声调)`，再用 `get_tone_category()` 得调类。
+1. **切分声母**：用仓库 `tools/ipa_parser.py` 的 `parse_ipa()` 取 `(声母, 韵母, 声调)`，再用 `get_tone_category()` 得调类。
 2. **取同声母字全集**：在 `app/src/main/assets/databases/siongdict.db` 的 `langs_content`（只读，`c1`＝方言点、`c2`＝读音）取该点全部行，过滤 `声母 == 目标声母`（剔除 `□`／`〇`／非汉字／重复字），**按调类分桶**，每调类取 8–12 个常用字。
 3. **归声组（中古三十六字母／声类）**：对照各调类常用字的中古声母归属：
    - **帮组（唇音）**：帮（把北杯包半）、滂（怕破配泡判）、并（爬白倍抱伴）、明（马麦梅毛满）；轻唇 非敷奉微（飞肥问）。
@@ -51,5 +51,5 @@ description: "判读一个方言点的某个声母主要对应中古三十六字
 ## 相关技能
 
 - 韵母归摄判读：`linguistics-which-rhyme-group`（判断韵母音韵地位，与本技能配合把关声母+韵母）。
-- 主工作台：`linguistics-zh`（`ipa_parser.py`、库结构与同源词编辑）。
+- 共享底座：`linguistics-zh`（库结构与 IPA 切分口径，切分脚本见仓库 `tools/ipa_parser.py`）；人工写库见 `linguistics-cognate-edit`。
 - 候选汇报：`linguistics-new-cognate-phrase-report`（汇报时须同时用韵母归摄与声母归组判断音韵地位，不以表面音值武断排除）。

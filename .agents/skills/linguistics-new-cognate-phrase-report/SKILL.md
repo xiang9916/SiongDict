@@ -5,7 +5,7 @@ description: "把一批「新增同源词组」候选按统一结构汇报给维
 
 # linguistics-new-cognate-phrase-report — 新同源词组候选汇报
 
-把「一批候选同源词组」整理成维护者可直接裁决的结构化汇报。**只做只读分析与分级，不写库**；写库由 dbwriter 在用户裁决后进行。
+把「一批候选同源词组」整理成维护者可直接裁决的结构化汇报。**只做只读分析与分级，不写库**；写库由 `linguistics-cognate-edit`（dbwriter）在用户裁决后进行。
 
 ## 适用场景
 

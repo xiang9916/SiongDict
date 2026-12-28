@@ -38,7 +38,7 @@
 ## 命令
 
 ```bash
-S=<skill>/scripts/rhyme_check.py
+S=.agents/skills/linguistics-zh/scripts/rhyme_check.py
 DB=app/src/main/assets/databases/siongdict.db
 
 # 单点查询：某读音是否与基准字同韵
@@ -126,6 +126,6 @@ python3 $S --db $DB finals --lang 慈利 --ipa tsʰən3 --limit 6 --min-chars 8
 
 ## 相关
 
-- 单条/整组的人工增删改 → `manual-editing.md`
-- 桥字验证（另一条独立判据） → `bridge-verification.md`
-- 字段含义 → `database-schema.md`
+- 单条/整组的人工增删改与入库 → `linguistics-cognate-edit`（`.agents/skills/linguistics-cognate-edit/references/manual-editing.md`）
+- 桥字验证（另一条独立判据） → `linguistics-cognate-pipeline`（`.agents/skills/linguistics-cognate-pipeline/references/bridge-verification.md`）
+- 字段含义与 `finals` 取证 → `.agents/skills/linguistics-zh/references/database-schema.md`
