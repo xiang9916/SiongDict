@@ -1,30 +1,42 @@
 package org.siongdict.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,13 +47,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.siongdict.app.analysis.ClusterAnalysisResult
+import org.siongdict.app.ui.components.SiongEmptyState
+import org.siongdict.app.ui.components.SiongPillBadge
+import org.siongdict.app.ui.theme.SiongTheme
 import kotlin.math.roundToInt
 
 /**
@@ -74,6 +89,7 @@ internal fun ClusterAnalysisScreen(
     }
     // 全屏页没有 Dialog 的返回键处理，这里显式接管：返回键 = 關閉。
     BackHandler(onBack = onDismiss)
+    val result = state.result
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = Modifier
@@ -85,77 +101,145 @@ internal fun ClusterAnalysisScreen(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.systemBars)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+            if (result != null) {
+                // 结果就绪后整页（顶栏 + 正文）置于同一滚动容器，顶栏操作按钮可被测试滚动定位。
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
                 ) {
-                    Text(disp("聚類分析"), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    if (state.loading) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    }
-                }
-                TextButton(onClick = onDismiss, modifier = Modifier.testTag("cluster_close")) {
-                    Text(disp("關閉"))
-                }
-            }
-            HorizontalDivider()
-
-                when {
-                    state.error != null && state.result == null -> MessagePane(
-                        title = disp("聚類分析失敗"),
-                        message = disp(state.error.orEmpty()),
-                        isError = true
+                    ClusterHeader(
+                        loading = state.loading,
+                        showMapAction = true,
+                        onOpenMap = { showMap = true },
+                        onDismiss = onDismiss
                     )
-                    state.loading && state.result == null -> Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
+                    ClusterAnalysisBody(
+                        state = state,
+                        result = result,
+                        onClusterCount = onClusterCount,
+                        onMinTags = onMinTags,
+                        onSelectPoint = onSelectPoint
+                    )
+                }
+            } else {
+                ClusterHeader(
+                    loading = state.loading,
+                    showMapAction = false,
+                    onOpenMap = {},
+                    onDismiss = onDismiss
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        state.error != null -> SiongEmptyState(
+                            title = "聚類分析失敗",
+                            subtitle = state.error,
+                            isError = true
+                        )
+                        state.loading -> Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             CircularProgressIndicator()
                             Text(
-                                disp("正在讀取同源詞資料並計算聚類…"),
-                                fontSize = 13.sp,
+                                text = disp("正在讀取同源詞資料並計算聚類…"),
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        else -> SiongEmptyState(
+                            title = "暫無資料",
+                            subtitle = "尚未載入同源詞資料。"
+                        )
                     }
-                    state.result == null -> MessagePane(
-                        title = disp("暫無資料"),
-                        message = disp("尚未載入同源詞資料。"),
-                        isError = false
-                    )
-                    else -> ClusterAnalysisBody(
-                        state = state,
-                        result = state.result,
-                        onClusterCount = onClusterCount,
-                        onMinTags = onMinTags,
-                        onSelectPoint = onSelectPoint,
-                        onOpenMap = { showMap = true }
-                    )
                 }
             }
         }
+    }
 }
 
-/** 页面主体：摘要 → 参数 → 画布 → 选中点 → 类别图例 → 说明。 */
+/** 顶栏：朱砂／深松烟语义底色，右侧紧凑放置「在地圖展示」与「關閉」。 */
+@Composable
+private fun ClusterHeader(
+    loading: Boolean,
+    showMapAction: Boolean,
+    onOpenMap: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val headerContainer = SiongTheme.colors.headerContainer
+    val headerContent = SiongTheme.colors.headerContent
+    Surface(
+        color = headerContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = disp("聚類分析"),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = headerContent,
+                modifier = Modifier.weight(1f)
+            )
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = headerContent,
+                    strokeWidth = 2.dp
+                )
+            }
+            if (showMapAction) {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(headerContent.copy(alpha = 0.16f))
+                        .clickable(onClick = onOpenMap)
+                        .padding(horizontal = 12.dp)
+                        .testTag("cluster_map_open"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = disp("在地圖展示"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = headerContent
+                    )
+                }
+            }
+            TextButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.testTag("cluster_close")
+            ) {
+                Text(
+                    text = disp("關閉"),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = headerContent
+                )
+            }
+        }
+    }
+}
+
+/** 页面主体：指标 → 参数 → 画布 → 选中点 → 类别图例 → 可折叠说明。 */
 @Composable
 private fun ClusterAnalysisBody(
     state: ClusterUiState,
     result: ClusterAnalysisResult,
     onClusterCount: (Int?) -> Unit,
     onMinTags: (Int) -> Unit,
-    onSelectPoint: (String?) -> Unit,
-    onOpenMap: () -> Unit
+    onSelectPoint: (String?) -> Unit
 ) {
     val maxK = state.maxK
     val optimalK = result.optimalK
@@ -163,44 +247,88 @@ private fun ClusterAnalysisBody(
     val presentation = remember(result, state.partition, state.selectedLang) {
         presentClusters(result, state.partition, state.selectedLang)
     }
+    val cardBorder = SiongTheme.colors.cardBorder
 
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .fillMaxWidth()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 摘要：只保留一行加粗的分群质量指标。
-        Text(
-            text = disp(presentation.summary.line),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
-        presentation.summary.sparseHint?.let { hint ->
-            Text(
-                text = disp(hint),
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-
-        // 参数面板
+        // ① 分群质量指标卡片（仅一行：「模組度 X · 輪廓係數 Y」）
         Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, cardBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                Text(
+                    text = disp("分群品質"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = disp(presentation.summary.line),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+        presentation.summary.sparseHint?.let { hint ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = SiongTheme.colors.warningContainer,
+                border = BorderStroke(1.dp, SiongTheme.colors.warningContent.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = SiongTheme.colors.warningContent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = disp(hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SiongTheme.colors.warningContent
+                    )
+                }
+            }
+        }
+
+        // ② 参数控制卡片：分類數 + 最小義項數，统一胶囊数值徽标与主题滑桿。
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, cardBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = disp("參數調整"),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
                 ClusterCountControl(
                     selectedK = state.selectedK,
                     optimalK = optimalK,
                     maxK = maxK,
                     onClusterCount = onClusterCount
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 MinTagsControl(
                     minTags = state.minTags,
                     maxMinTags = state.maxMinTags,
@@ -209,11 +337,12 @@ private fun ClusterAnalysisBody(
             }
         }
 
-        // 画布
+        // ③ 画布区：圆角画布容器 + 底部半透明操作提示。
         if (result.points.isEmpty()) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                shape = RoundedCornerShape(20.dp),
+                color = SiongTheme.colors.canvasBackground,
+                border = BorderStroke(1.dp, cardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(220.dp)
@@ -221,14 +350,14 @@ private fun ClusterAnalysisBody(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         // 0 可见点通常是方言筛选把全部点排除了，这里给出可操作的解释
-                        disp(
+                        text = disp(
                             if (result.visibleDialects == 0) {
                                 "目前篩選下沒有可分析的方言點"
                             } else {
                                 "沒有可顯示的方言點"
                             }
                         ),
-                        fontSize = 13.sp,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -239,63 +368,106 @@ private fun ClusterAnalysisBody(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(disp("顯示名稱"), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    text = disp("顯示名稱"),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
                 Switch(checked = showLabels, onCheckedChange = { showLabels = it })
             }
-            OutlinedButton(
-                onClick = onOpenMap,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("cluster_map_open")
-            ) {
-                Text(disp("在地圖展示"))
-            }
-            ClusterMap(
-                result = result,
-                partition = state.partition,
-                edges = state.edges,
-                selectedLang = state.selectedLang,
-                highlightedCluster = state.highlightedCluster,
-                showLabels = showLabels,
-                onSelect = onSelectPoint,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(360.dp)
-            )
-        }
-
-        // 选中点详情
-        val selection = presentation.selection
-        if (selection != null) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(20.dp),
+                color = SiongTheme.colors.canvasBackground,
+                border = BorderStroke(1.dp, cardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(360.dp)
                 ) {
-                    Text(
-                        text = disp(selection.titleLine),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
+                    ClusterMap(
+                        result = result,
+                        partition = state.partition,
+                        edges = state.edges,
+                        selectedLang = state.selectedLang,
+                        highlightedCluster = state.highlightedCluster,
+                        showLabels = showLabels,
+                        onSelect = onSelectPoint,
+                        modifier = Modifier.fillMaxSize()
                     )
-                    Text(
-                        text = disp(selection.metricLine),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = disp(selection.optionLine),
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 10.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f))
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = disp("單指旋轉 · 雙指縮放 · 雙擊復位"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
 
-        // 类别图例
+        // ④ 选中点详情卡片：左侧类别色竖条 + 点位/分区 + 指标 + 取消提示。
+        val selection = presentation.selection
+        if (selection != null) {
+            val stripeColor = presentation.clusterOf[selection.lang]
+                ?.let { Color(paletteColor(it)) }
+                ?: SiongTheme.colors.selectionRing
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, cardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .fillMaxHeight()
+                            .padding(vertical = 10.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(stripeColor)
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = disp(selection.titleLine),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = disp(selection.metricLine),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = disp(selection.optionLine),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        // ⑤ 类别图例：圆润胶囊，选中态描边与底色高亮。
         when {
             presentation.legend.isNotEmpty() -> LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(presentation.legend, key = { it.clusterIndex }) { item ->
@@ -307,28 +479,84 @@ private fun ClusterAnalysisBody(
             }
             result.points.size >= 3 -> Text(
                 text = disp("方言點不足或相似度不足，無法形成 ${maxK} 個以上的分群。"),
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        // 说明
-        Text(
-            text = disp(
-                "相似度按共同義項計分：共享同源詞組 +1、無共享 −1，範圍 −1..1；" +
-                    "畫布是三維力導向排版後的透視投影：單指拖動旋轉視角、雙指捏合縮放並平移、雙擊復原。" +
-                    "「自動」分群在 UPGMA 各 k 與 Louvain 多解析度的候選分區裡，取「各叢集都夠大且輪廓係數最高」者；" +
-                    "分類數滑桿只切換候選分區、不重算。" +
-                    "節點顏色為音典顏色，虛線凸包與色塊為聚類類別，連線為每個方言點前 2 條正相似邊。"
-            ),
-            fontSize = 12.sp,
-            lineHeight = 18.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        // ⑥ 演算法与解读说明：默认收起，点击展开分条说明。
+        AlgorithmNotesCard()
     }
 }
 
-/** 「分類數」控件：滑桿切換分區，另给一个「自動」按钮回到 optimalK。 */
+/** 可折叠的演算法说明卡片：默认收起以减轻首屏阅读压力。 */
+@Composable
+private fun AlgorithmNotesCard() {
+    var expanded by remember { mutableStateOf(false) }
+    val borderColor = SiongTheme.colors.cardBorder
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = disp("演算法與解讀說明"),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp
+                    else Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            if (expanded) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val notes = listOf(
+                        "相似度按共同義項計分：共享同源詞組 +1、無共享 −1，範圍 −1..1。",
+                        "畫布是三維力導向排版後的透視投影：單指拖動旋轉視角、雙指捏合縮放並平移、雙擊復原。",
+                        "「自動」分群在 UPGMA 各 k 與 Louvain 多解析度的候選分區裡，取「各叢集都夠大且輪廓係數最高」者；分類數滑桿只切換候選分區、不重算。",
+                        "節點顏色為音典顏色，虛線凸包與色塊為聚類類別，連線為每個方言點前 2 條正相似邊。"
+                    )
+                    notes.forEach { note ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "•",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = disp(note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 「分類數」控件：滑桿切換分區，另给一个「自動」按鈕回到 optimalK。 */
 @Composable
 private fun ClusterCountControl(
     selectedK: Int?,
@@ -339,27 +567,39 @@ private fun ClusterCountControl(
     if (maxK < 3) {
         Text(
             text = disp("分類數：方言點不足（需要至少 3 個可比較的方言點）"),
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         return
     }
     val automatic = selectedK == null
-    val sliderValue = (selectedK ?: optimalK).coerceIn(2, maxK).toFloat()
+    val currentK = (selectedK ?: optimalK).coerceIn(2, maxK)
+    val sliderValue = currentK.toFloat()
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = disp(
-                if (automatic) "分類數：自動（K = $optimalK）" else "分類數：K = ${selectedK ?: optimalK}"
-            ),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium
+            text = disp("分類數"),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        SiongPillBadge(
+            text = if (automatic) "自動 · K = $optimalK" else "K = $currentK"
         )
         if (!automatic) {
-            TextButton(onClick = { onClusterCount(null) }) { Text(disp("自動")) }
+            TextButton(
+                onClick = { onClusterCount(null) },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier = Modifier.heightIn(min = 32.dp)
+            ) {
+                Text(
+                    text = disp("自動"),
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
         }
     }
     Slider(
@@ -383,22 +623,30 @@ private fun MinTagsControl(
     if (upper < 2) {
         Text(
             text = disp("最小義項數：所有方言點義項數相同（${minTags}）"),
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         return
     }
     var draft by remember(minTags, upper) { mutableFloatStateOf(minTags.toFloat()) }
     val draftValue = draft.roundToInt().coerceIn(1, upper)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(disp("最小義項數：${draftValue}"), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = disp("最小義項數"),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            SiongPillBadge(text = "$draftValue")
+        }
         Text(
-            disp("過濾義項過少的方言點"),
-            fontSize = 11.sp,
+            text = disp("過濾義項過少的方言點"),
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -415,48 +663,32 @@ private fun MinTagsControl(
     )
 }
 
-/** 一个类别图例块：调色盘色点 + 「第 n 類 · m 點」；选中点的类别会描边。 */
+/** 一个类别图例胶囊：调色盘色点 + 「第 n 類 · m 點」；选中点的类别会描边高亮。 */
 @Composable
 private fun ClusterChip(item: ClusterLegendItem, highlighted: Boolean) {
     val color = Color(item.color)
+    val borderColor = if (highlighted) color else SiongTheme.colors.cardBorder
     Surface(
         shape = RoundedCornerShape(50),
-        color = color.copy(alpha = if (highlighted) 0.28f else 0.14f),
-        border = if (highlighted) BorderStroke(1.5.dp, color) else null
+        color = color.copy(alpha = if (highlighted) 0.26f else 0.12f),
+        border = BorderStroke(if (highlighted) 1.5.dp else 1.dp, borderColor)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Surface(shape = RoundedCornerShape(50), color = color, modifier = Modifier.size(8.dp)) {}
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(color)
+            )
             Text(
                 text = disp(item.label),
-                fontSize = 12.sp,
-                fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Normal
-            )
-        }
-    }
-}
-
-/** 错误 / 空态时的居中提示。 */
-@Composable
-private fun MessagePane(title: String, message: String, isError: Boolean) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = title,
-                fontWeight = FontWeight.Bold,
-                color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = message,
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Normal,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }
