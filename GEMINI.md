@@ -21,6 +21,16 @@
    - 严禁在命令行、提示词、日志、文档或提交中打印、粘贴或硬编码 `OPENCODE_API_KEY`、签名凭证或建置机绝对路径。
    - 若遇到区域受限报错，提示用户在 OpenCode Console 的 `Settings > Privacy` 开启 `Global` 区域。
 
+## 优先委派 `opencode-router` 子代理（禁止主代理单干）
+
+- **全流程优先委派**：主代理（L0）仅负责任务拆解、Spec 编写、结果终审、写库事务裁决执行与最终提交；**禁止在主代理中单干耗时的多步排查、批量脚本分析或大段文档/代码改动**。
+- **适用范围（不止代码改动）**：
+  1. 代码库摸底、大文件阅读、构建/测试失败诊断 → 优先派发 `opencode-router explore`（L1）；
+  2. 多模块/多组独立批量任务（如多组同源词全库候选扫描、批量同韵母归摄取证、跨文件同步）→ 优先派发 `opencode-router swarm`（并行分片）或 `explore`；
+  3. 任何文档/版本号/测试断言/业务代码修改 → 编写精确 Spec 后派发 `opencode-router implement`（L2）；
+  4. 构建与测试验证 → 走 `opencode-router verify`；重要多文件 diff 或发版前 → 派发 `opencode-router review`（L3 Critic）。
+- **派发前极简汇报**：每次派发子代理前，必须用一行简短说明派出数量与模型（遵守下方 `opencode-router` Rule 6）。
+
 ## Git 提交与推送约定
 
 - 每次完成工作区变更并验证通过后，由**主代理**自动执行：
