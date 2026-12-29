@@ -21,6 +21,15 @@
    - 严禁在命令行、提示词、日志、文档或提交中打印、粘贴或硬编码 `OPENCODE_API_KEY`、签名凭证或建置机绝对路径。
    - 若遇到区域受限报错，提示用户在 OpenCode Console 的 `Settings > Privacy` 开启 `Global` 区域。
 
+## Git 提交与推送约定
+
+- 每次完成工作区变更并验证通过后，由**主代理**自动执行：
+  1. 提交前核对 `git status`、`git diff` 与 `AGENTS.md` §1 的密钥／绝对路径自查，确保不误入 `*.db`、签名凭证等红线文件；
+  2. 使用 Conventional Commits + 简体中文说明执行 `git commit`；
+  3. 执行 `git push` 推送至远端跟踪分支（默认 `origin/master`）。
+- **子代理**（含 `opencode-router` 与 `opencode-subagent`）仍**严禁**直接执行 `git commit` 或 `git push`。
+- 若仅涉及只读查询、未产生工作区变更，或遇到测试失败／冲突／推送鉴权失败，则跳过提交推送并向用户说明原因。
+
 <!-- opencode-router:start -->
 # Remote Agents Workspace Rules (opencode-router — MANDATORY DELEGATION)
 
