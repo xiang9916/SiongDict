@@ -238,7 +238,7 @@ class DataLayerTest {
     }
 
     /**
-     * 同源词库存与调类不变量：4,114 条 / 291 组（2026-12-13 第十二轮 107 条 3 组后）、本版累计新增的 130 组、两腿分開的调类范围，
+     * 同源词库存与调类不变量：4,254 条 / 294 组（2026-12-29 第十三轮 140 条 3 组后）、本版累计新增的 133 组、两腿分開的调类范围，
      * 以及东安横塘随上游移出后 Saw_ge4 的成员数。直接读 cognates.db，覆盖人工编辑结果。
      */
     @Test
@@ -296,8 +296,10 @@ class DataLayerTest {
             // 2026-12-01 第十一轮 194 条（3 个新组 112 条 + Circle_lon2 扩 86 条 − Tie_tʰiak7 迁出 4 条），
             // 3,813/285 → 4,007/288；空注释仅 Moss_tʃiu1 江永允山 1 条，登记于 ADR-0005 附录二十八。
             // 2026-12-13 第十二轮 107 条（3 个新组 12 条 + 既有组扩充 95 条，id 4025–4131），4,007/288 → 4,114/291；空注释仍 860 条。
-            assertEquals(4114, scalar("SELECT COUNT(*) FROM cognates"))
-            assertEquals(291, scalar("SELECT COUNT(DISTINCT cognate_group) FROM cognates"))
+            // 2026-12-29 第十三轮 140 条（3 个新组 83 条 + 既有组扩充 57 条，id 4132–4271），4,114/291 → 4,254/294；
+            // 空注释 864 条（+4 条 CrossLegs_niau1 特批），登记于 ADR-0005 附录二十九。
+            assertEquals(4254, scalar("SELECT COUNT(*) FROM cognates"))
+            assertEquals(294, scalar("SELECT COUNT(DISTINCT cognate_group) FROM cognates"))
 
             val added = listOf(
                 "ShakeOffDust_lɔŋ4", "ShakeOffDust_pʰɔŋ3", "Naughty_tsa1",
@@ -374,7 +376,8 @@ class DataLayerTest {
                 "Scald_lat8",
                 "Left_tso5",
                 "RoastFire_tʃiak7", "Tie_tʰiek7", "Moss_tʃiu1",
-                "Feed_poi1", "Lame_lai1", "Lame_lo1"
+                "Feed_poi1", "Lame_lai1", "Lame_lo1",
+                "CrossLegs_lau1", "CrossLegs_niau1", "Enclose_ɣau2"
             )
             for (g in added) {
                 assertTrue("缺少同源词组 $g", scalar("SELECT COUNT(*) FROM cognates WHERE cognate_group = ?", g) >= 2)
@@ -438,9 +441,9 @@ class DataLayerTest {
                 "GetDamp_e3" to intArrayOf(12, 11, 0),
                 "GetDamp_yn5" to intArrayOf(3, 3, 0),
                 "GoDamp_iɔŋ2" to intArrayOf(2, 2, 0),
-                "Whole_ken3" to intArrayOf(14, 14, 0),
+                "Whole_ken3" to intArrayOf(15, 15, 0),
                 "HeatUp_xan5" to intArrayOf(2, 2, 0),
-                "Stacking_dot8" to intArrayOf(39, 39, 4),
+                "Stacking_dot8" to intArrayOf(42, 42, 4),
                 "Pot_bo2" to intArrayOf(5, 5, 0),
                 "Powder_sa5" to intArrayOf(2, 2, 0),
                 "Hang_gɔŋ2" to intArrayOf(4, 4, 4),
@@ -451,29 +454,29 @@ class DataLayerTest {
                 "Whole_dzon2" to intArrayOf(4, 4, 4),
                 "Spring_dzon2" to intArrayOf(2, 2, 2),
                 "Alley_laŋ6" to intArrayOf(5, 5, 2),
-                "Berry_pʰiu1" to intArrayOf(4, 4, 0),
+                "Berry_pʰiu1" to intArrayOf(5, 5, 0),
                 "Birth_tʰon5" to intArrayOf(6, 6, 0),
                 "Chafe_xai5" to intArrayOf(7, 7, 0),
-                "Circle_lon2" to intArrayOf(93, 92, 0),
+                "Circle_lon2" to intArrayOf(96, 95, 0),
                 "Climb_uai1" to intArrayOf(3, 3, 0),
                 "Climb_uat7" to intArrayOf(2, 2, 0),
                 "DaughterInLaw_səi5" to intArrayOf(7, 7, 0),
-                "Deceive_tʃʰiɔk7" to intArrayOf(4, 4, 0),
-                "Deceive_ʒiɔk8" to intArrayOf(11, 11, 0),
+                "Deceive_tʃʰiɔk7" to intArrayOf(5, 5, 0),
+                "Deceive_ʒiɔk8" to intArrayOf(16, 16, 0),
                 "Dig_ki1" to intArrayOf(2, 2, 0),
                 "Gust_kan3" to intArrayOf(7, 7, 0),
                 "Miscarriage_ɣuã4" to intArrayOf(10, 10, 0),
                 "OpenEyes_guai2" to intArrayOf(4, 4, 0),
                 "Peck_tsan1" to intArrayOf(4, 4, 0),
-                "Peck_tʃuat7" to intArrayOf(102, 100, 60),
+                "Peck_tʃuat7" to intArrayOf(104, 102, 60),
                 "Plague_tsɔi1" to intArrayOf(13, 13, 0),
-                "Sag_tʰia3" to intArrayOf(3, 3, 0),
-                "ServeRice_tiɔŋ1" to intArrayOf(36, 10, 13),
-                "Sluggish_xɔn" to intArrayOf(23, 23, 0),
+                "Sag_tʰia3" to intArrayOf(4, 4, 0),
+                "ServeRice_tiɔŋ1" to intArrayOf(47, 21, 13),
+                "Sluggish_xɔn" to intArrayOf(25, 25, 0),
                 "Squeeze_lat7" to intArrayOf(5, 5, 0),
                 "Wilt_iɔŋ1" to intArrayOf(3, 3, 0),
-                "All_kau1" to intArrayOf(8, 8, 0),
-                "Bone_kʰau1" to intArrayOf(7, 7, 0),
+                "All_kau1" to intArrayOf(11, 11, 0),
+                "Bone_kʰau1" to intArrayOf(8, 8, 0),
                 "Borrow_tso3" to intArrayOf(10, 10, 0),
                 "Cherish_ɣuŋ6" to intArrayOf(4, 4, 0),
                 "Cotton_pɔi5" to intArrayOf(9, 9, 0),
@@ -481,7 +484,7 @@ class DataLayerTest {
                 "Dull_gui7" to intArrayOf(4, 4, 0),
                 "Hungry_dzau2" to intArrayOf(13, 13, 0),
                 "Itch_nəu1" to intArrayOf(4, 4, 0),
-                "Jar_aŋ1" to intArrayOf(4, 4, 0),
+                "Jar_aŋ1" to intArrayOf(5, 5, 0),
                 "Measure_moi3" to intArrayOf(7, 7, 0),
                 "Mortar_kʰon3" to intArrayOf(7, 7, 0),
                 "Navel_pu7" to intArrayOf(6, 6, 0),
@@ -489,14 +492,14 @@ class DataLayerTest {
                 "Porridge_mi2" to intArrayOf(9, 9, 0),
                 "Push_xiau1" to intArrayOf(13, 13, 0),
                 "Wash_iuk8" to intArrayOf(5, 5, 0),
-                "Roll_lien5" to intArrayOf(13, 13, 0),
+                "Roll_lien5" to intArrayOf(14, 14, 0),
                 "Saw_sai1" to intArrayOf(9, 9, 0),
                 "Smell_dzui2" to intArrayOf(8, 8, 0),
                 "SonInLaw_tɔi1" to intArrayOf(6, 6, 0),
                 "Struggle_dʒia2" to intArrayOf(5, 5, 0),
-                "Tie_tʰiak7" to intArrayOf(52, 52, 0),
+                "Tie_tʰiak7" to intArrayOf(56, 56, 0),
                 "Tie_tʰiek7" to intArrayOf(4, 4, 0),
-                "RoastFire_tʃiak7" to intArrayOf(100, 97, 0),
+                "RoastFire_tʃiak7" to intArrayOf(101, 98, 0),
                 "Moss_tʃiu1" to intArrayOf(8, 8, 1),
                 "Wheal_biau4" to intArrayOf(4, 4, 0),
                 "Worry_kek7" to intArrayOf(7, 7, 0),
@@ -530,9 +533,9 @@ class DataLayerTest {
                 "GetDamp_e3" to "3:12",
                 "GetDamp_yn5" to "5:2,7:1",
                 "GoDamp_iɔŋ2" to "2:2",
-                "Whole_ken3" to "2:1,3:12,5:1",
+                "Whole_ken3" to "2:1,3:13,5:1",
                 "HeatUp_xan5" to "5:2",
-                "Stacking_dot8" to "1:1,2:4,5:21,6:3,7:9,8:1",
+                "Stacking_dot8" to "1:1,2:4,5:24,6:3,7:9,8:1",
                 "Pot_bo2" to "2:5",
                 "Powder_sa5" to "5:2",
                 "Hang_gɔŋ2" to "2:4",
@@ -543,29 +546,29 @@ class DataLayerTest {
                 "Whole_dzon2" to "2:4",
                 "Spring_dzon2" to "2:2",
                 "Alley_laŋ6" to "5:3,6:2",
-                "Berry_pʰiu1" to "1:4",
+                "Berry_pʰiu1" to "1:5",
                 "Birth_tʰon5" to "5:6",
                 "Chafe_xai5" to "5:7",
-                "Circle_lon2" to "1:2,2:88,3:1,5:1,7:1",
+                "Circle_lon2" to "1:2,2:91,3:1,5:1,7:1",
                 "Climb_uai1" to "1:3",
                 "Climb_uat7" to "7:2",
                 "DaughterInLaw_səi5" to "2:2,4:2,5:3",
-                "Deceive_tʃʰiɔk7" to "7:4",
-                "Deceive_ʒiɔk8" to "5:9,7:2",
+                "Deceive_tʃʰiɔk7" to "7:5",
+                "Deceive_ʒiɔk8" to "5:14,7:2",
                 "Dig_ki1" to "1:2",
                 "Gust_kan3" to "3:7",
                 "Miscarriage_ɣuã4" to "3:2,4:1,5:1,6:6",
                 "OpenEyes_guai2" to "2:4",
                 "Peck_tsan1" to "1:4",
-                "Peck_tʃuat7" to "5:54,7:48",
+                "Peck_tʃuat7" to "5:56,7:48",
                 "Plague_tsɔi1" to "1:13",
-                "Sag_tʰia3" to "3:3",
-                "ServeRice_tiɔŋ1" to "1:17,3:6,5:13",
-                "Sluggish_xɔn" to "1:23",
+                "Sag_tʰia3" to "3:4",
+                "ServeRice_tiɔŋ1" to "1:28,3:6,5:13",
+                "Sluggish_xɔn" to "1:25",
                 "Squeeze_lat7" to "7:5",
                 "Wilt_iɔŋ1" to "1:3",
-                "All_kau1" to "1:8",
-                "Bone_kʰau1" to "1:6,6:1",
+                "All_kau1" to "1:11",
+                "Bone_kʰau1" to "1:7,6:1",
                 "Borrow_tso3" to "3:10",
                 "Cherish_ɣuŋ6" to "2:1,6:3",
                 "Cotton_pɔi5" to "5:7,6:2",
@@ -573,7 +576,7 @@ class DataLayerTest {
                 "Dull_gui7" to "1:1,6:2,7:1",
                 "Hungry_dzau2" to "2:13",
                 "Itch_nəu1" to "1:4",
-                "Jar_aŋ1" to "1:3,7:1",
+                "Jar_aŋ1" to "1:4,7:1",
                 "Measure_moi3" to "1:1,3:6",
                 "Mortar_kʰon3" to "3:7",
                 "Navel_pu7" to "7:6",
@@ -581,14 +584,14 @@ class DataLayerTest {
                 "Porridge_mi2" to "1:1,2:8",
                 "Push_xiau1" to "1:13",
                 "Wash_iuk8" to "5:5",
-                "Roll_lien5" to "5:13",
+                "Roll_lien5" to "5:14",
                 "Saw_sai1" to "1:9",
                 "Smell_dzui2" to "2:8",
                 "SonInLaw_tɔi1" to "1:4,3:2",
                 "Struggle_dʒia2" to "2:5",
-                "Tie_tʰiak7" to "1:8,2:4,5:1,6:2,7:37",
+                "Tie_tʰiak7" to "1:8,2:4,5:1,6:2,7:41",
                 "Tie_tʰiek7" to "1:1,5:1,7:2",
-                "RoastFire_tʃiak7" to "1:27,2:14,3:2,4:1,5:10,6:3,7:43",
+                "RoastFire_tʃiak7" to "1:27,2:15,3:2,4:1,5:10,6:3,7:43",
                 "Moss_tʃiu1" to "1:8",
                 "Wheal_biau4" to "3:1,6:3",
                 "Worry_kek7" to "1:5,7:2",
@@ -606,8 +609,8 @@ class DataLayerTest {
                 assertEquals("$g 调类分布", want, toneProfile(g))
             }
             assertEquals(
-                "空注释 860 条（附录十九至二十八累计例外）",
-                860,
+                "空注释 864 条（附录十九至二十九累计例外）",
+                864,
                 scalar("SELECT COUNT(*) FROM cognates WHERE note IS NULL OR TRIM(note) = ''")
             )
             assertEquals(
@@ -1260,13 +1263,13 @@ class DataLayerTest {
                 members("Hit_tæ3").sorted()
             )
 
-            // 2026-11-20 用户裁决：新建 Hit_pʰiaŋ3（打，2 条 2 点），收梗二/梗四白读送气 pʰ-：
-            // 寧鄉花明樓 pʰiã3「打」、新長沙 pʰiæ̃3「打,擊」；两条注释均非空且语义相符（ADR-0005 附录十九）。
-            assertEquals(2, scalar("SELECT COUNT(*) FROM cognates WHERE cognate_group = 'Hit_pʰiaŋ3'"))
-            assertEquals(2, scalar("SELECT COUNT(DISTINCT lang) FROM cognates WHERE cognate_group = 'Hit_pʰiaŋ3'"))
+            // 2026-11-20 用户裁决：新建 Hit_pʰiaŋ3（打，3 条 3 点），收梗二/梗四白读送气 pʰ-：
+            // 寧鄉花明樓 pʰiã3「打」、新長沙 pʰiæ̃3「打,擊」、長沙 pʰiã3「打,擊」；注释均非空且语义相符（ADR-0005 附录十九／二十九）。
+            assertEquals(3, scalar("SELECT COUNT(*) FROM cognates WHERE cognate_group = 'Hit_pʰiaŋ3'"))
+            assertEquals(3, scalar("SELECT COUNT(DISTINCT lang) FROM cognates WHERE cognate_group = 'Hit_pʰiaŋ3'"))
             assertEquals(
-                "Hit_pʰiaŋ3 调类分布（上声 3 共 2 行）",
-                "3:2",
+                "Hit_pʰiaŋ3 调类分布（上声 3 共 3 行）",
+                "3:3",
                 toneProfile("Hit_pʰiaŋ3")
             )
             assertEquals(
@@ -1280,8 +1283,8 @@ class DataLayerTest {
                 scalar("SELECT COUNT(*) FROM cognates WHERE cognate_group = 'Hit_pʰiaŋ3' AND final NOT LIKE 'i%'")
             )
             assertEquals(
-                "Hit_pʰiaŋ3 两条注释均不得为空（ADR-0005 硬规则）",
-                2,
+                "Hit_pʰiaŋ3 三条注释均不得为空（ADR-0005 硬规则）",
+                3,
                 scalar(
                     "SELECT COUNT(*) FROM cognates WHERE cognate_group = 'Hit_pʰiaŋ3' " +
                         "AND note IS NOT NULL AND trim(note) <> ''"
@@ -1296,19 +1299,20 @@ class DataLayerTest {
                 )
             )
             assertEquals(
-                "Hit_pʰiaŋ3 组参数（Hit/打，2 条 2 点）",
+                "Hit_pʰiaŋ3 组参数（Hit/打，3 条 3 点）",
                 1,
                 scalar(
                     "SELECT COUNT(*) FROM cognate_groups WHERE cognate_group = 'Hit_pʰiaŋ3' " +
                         "AND semantic_tag = 'Hit' AND semantic_label = '打' " +
-                        "AND member_count = 2 AND dialect_count = 2"
+                        "AND member_count = 3 AND dialect_count = 3"
                 )
             )
             assertEquals(
-                "Hit_pʰiaŋ3 成员 (lang|ipa) 集合（2 条 2 点）",
+                "Hit_pʰiaŋ3 成员 (lang|ipa) 集合（3 条 3 点）",
                 listOf(
                     "寧鄉花明樓|pʰiã3",
                     "新長沙|pʰiæ̃3",
+                    "長沙|pʰiã3",
                 ).sorted(),
                 members("Hit_pʰiaŋ3").sorted()
             )
@@ -1512,9 +1516,9 @@ class DataLayerTest {
             )
 
             // 2026-11-13 用户裁决：衡東草市 Hide 的 piaŋ5（id=76）自 Hide_paŋ5 移入带 -i- 介音的 Hide_piaŋ5，
-            // 两组的成员数/点位数随之变为 15/15 与 6/6。
-            assertEquals(15, scalar("SELECT COUNT(*) FROM cognates WHERE cognate_group = 'Hide_paŋ5'"))
-            assertEquals(15, scalar("SELECT COUNT(DISTINCT lang) FROM cognates WHERE cognate_group = 'Hide_paŋ5'"))
+            // 两组的成员数/点位数随之变为 15/15 与 6/6；0.5-rc.12 第十三轮 Hide_paŋ5 再 +1，现 16/16。
+            assertEquals(16, scalar("SELECT COUNT(*) FROM cognates WHERE cognate_group = 'Hide_paŋ5'"))
+            assertEquals(16, scalar("SELECT COUNT(DISTINCT lang) FROM cognates WHERE cognate_group = 'Hide_paŋ5'"))
             assertEquals(6, scalar("SELECT COUNT(*) FROM cognates WHERE cognate_group = 'Hide_piaŋ5'"))
             assertEquals(6, scalar("SELECT COUNT(DISTINCT lang) FROM cognates WHERE cognate_group = 'Hide_piaŋ5'"))
             assertEquals(
@@ -1543,9 +1547,9 @@ class DataLayerTest {
             )
 
             // 2026-11-16 用户裁决：GetWetInTheRain 音类标签由 dʐai6 统一为 dʒai6；其后新增
-            // 萍鄉 tsʰai5、蘆溪 tsʰai2 两条（蘆溪调类并入阳平，tone_cat='2'），现 69 条 68 点。
-            assertEquals(69, scalar("SELECT COUNT(*) FROM cognates WHERE cognate_group = 'GetWetInTheRain_dʒai6'"))
-            assertEquals(68, scalar("SELECT COUNT(DISTINCT lang) FROM cognates WHERE cognate_group = 'GetWetInTheRain_dʒai6'"))
+            // 萍鄉 tsʰai5、蘆溪 tsʰai2 两条（蘆溪调类并入阳平，tone_cat='2'），0.5-rc.12 第十三轮再 +1，现 70 条 69 点。
+            assertEquals(70, scalar("SELECT COUNT(*) FROM cognates WHERE cognate_group = 'GetWetInTheRain_dʒai6'"))
+            assertEquals(69, scalar("SELECT COUNT(DISTINCT lang) FROM cognates WHERE cognate_group = 'GetWetInTheRain_dʒai6'"))
             assertEquals(
                 "GetWetInTheRain_dʒai6 须含萍鄉 tsʰai5、蘆溪 tsʰai2 两条",
                 2,
@@ -1780,8 +1784,8 @@ class DataLayerTest {
     }
 
     /**
-     * 萍鄉片（贛西袁州）三點載入：重刊 siongdict.db 後 info 498 點、langs 624,021 條、
-     * COUNT(DISTINCT 字組) 125,771；蘆溪／萍鄉／上栗三點音典分區皆「湘贛－贛西－袁州」。
+     * 萍鄉片（贛西袁州）三點載入：重刊 siongdict.db 後 info 498 點、langs 624,024 條、
+     * COUNT(DISTINCT 字組) 125,773；蘆溪／萍鄉／上栗三點音典分區皆「湘贛－贛西－袁州」。
      */
     @Test
     fun pingxiangScopeLoaded() = runBlocking {
@@ -1816,8 +1820,8 @@ class DataLayerTest {
                         "OR (簡稱 = '上栗' AND 語言 = '上栗話')"
                 )
             )
-            assertEquals(624021, scalar("SELECT COUNT(*) FROM langs"))
-            assertEquals(125771, scalar("SELECT COUNT(DISTINCT 字組) FROM langs"))
+            assertEquals(624024, scalar("SELECT COUNT(*) FROM langs"))
+            assertEquals(125773, scalar("SELECT COUNT(DISTINCT 字組) FROM langs"))
             assertEquals(1455, scalar("SELECT COUNT(*) FROM langs WHERE 語言 = '蘆溪'"))
             assertEquals(1729, scalar("SELECT COUNT(*) FROM langs WHERE 語言 = '萍鄉'"))
             assertEquals(1635, scalar("SELECT COUNT(*) FROM langs WHERE 語言 = '上栗'"))
@@ -1887,7 +1891,8 @@ class DataLayerTest {
      * 2026-11-30 本轮 50 条（9 个新组 43 条 + Greedy 并入 7 条）后库存 3,813 条 / 285 组；
      * 2026-12-01 第十一轮 194 条 3 组（附录二十八）后库存 4,007 条 / 288 组；
      * 2026-12-13 第十二轮 107 条 3 组后库存 4,114 条 / 291 组；
-     * 空注释 860（附录十九至二十八累计例外）；(lang, ipa) 重复对 71、共 154 行
+     * 2026-12-29 第十三轮 140 条 3 组后库存 4,254 条 / 294 组；
+     * 空注释 864（附录十九至二十九累计例外）；(lang, ipa) 重复对 71、共 154 行
      * （口径：同一 lang+ipa 出现多行的值数，其中跨组同键 50）。
      */
     @Test
@@ -1924,11 +1929,11 @@ class DataLayerTest {
                     rows.joinToString(",")
                 }
 
-            assertEquals("cognates 全表 4,114 条", 4114, scalar("SELECT COUNT(*) FROM cognates"))
-            assertEquals("音类组 291 个", 291, scalar("SELECT COUNT(DISTINCT cognate_group) FROM cognates"))
+            assertEquals("cognates 全表 4,254 条", 4254, scalar("SELECT COUNT(*) FROM cognates"))
+            assertEquals("音类组 294 个", 294, scalar("SELECT COUNT(DISTINCT cognate_group) FROM cognates"))
             assertEquals(
-                "空注释 860 条（附录十九至二十八累计例外）",
-                860,
+                "空注释 864 条（附录十九至二十九累计例外）",
+                864,
                 scalar("SELECT COUNT(*) FROM cognates WHERE note IS NULL OR TRIM(note) = ''")
             )
             assertEquals(
@@ -1940,9 +1945,10 @@ class DataLayerTest {
                 )
             )
             assertEquals(
-                "最大 id 4131（第八轮新增段 3040–3777 共 738 条 + 第九轮 3778–3780 共 3 条 + " +
-                    "0.5-rc.9 段 3781–3830 共 50 条 + 第十一轮段 3831–4024 共 194 条 + 第十二轮段 4025–4131 共 107 条）",
-                4131,
+                "最大 id 4271（第八轮新增段 3040–3777 共 738 条 + 第九轮 3778–3780 共 3 条 + " +
+                    "0.5-rc.9 段 3781–3830 共 50 条 + 第十一轮段 3831–4024 共 194 条 + 第十二轮段 4025–4131 共 107 条 + " +
+                    "第十三轮段 4132–4271 共 140 条）",
+                4271,
                 scalar("SELECT MAX(id) FROM cognates")
             )
 
@@ -2081,12 +2087,12 @@ class DataLayerTest {
     }
 
     /**
-     * 同源词成员关系端口（聚类相似度的最小输入）：全表 4,114 条、423 个方言点、291 组、206 个义项；
+     * 同源词成员关系端口（聚类相似度的最小输入）：全表 4,254 条、423 个方言点、294 组、208 个义项；
      * 每条 groupId 必须以 semanticTag + "_" 开头；抽查 Pile_tsut7（25 条）与 Curse_ʃwien3（8 条）；
      * 端口结果须与 cognates.db 直读的 (lang, groupId, semanticTag) 三元组完全一致。
      *
-     * 4,114 / 423 / 291 / 206 与两组条数是查 real 库（2026-12-13，ADR-0005 附录十九至二十八累计、
-     * 第八轮 738 条 52 组 + 第九轮 3 条 + 第十一轮 194 条 3 组 + 第十二轮 107 条 3 组之后）确认的版本事实。
+     * 4,254 / 423 / 294 / 208 与两组条数是查 real 库（2026-12-29，ADR-0005 附录十九至二十九累计、
+     * 第八轮 738 条 52 组 + 第九轮 3 条 + 第十一轮 194 条 3 组 + 第十二轮 107 条 3 组 + 第十三轮 140 条 3 组之后）确认的版本事实。
      */
     @Test
     fun cognateMembershipsMatchDatabase() = runBlocking {
@@ -2094,10 +2100,10 @@ class DataLayerTest {
         d.maintenance.prepare()
         val memberships = d.cognateBook.memberships()
 
-        assertEquals("cognates 全表 4,114 条成员", 4114, memberships.size)
+        assertEquals("cognates 全表 4,254 条成员", 4254, memberships.size)
         assertEquals("成员应覆盖 423 个方言点", 423, memberships.map { it.lang }.distinct().size)
-        assertEquals("成员应覆盖 291 个音类组", 291, memberships.map { it.groupId }.distinct().size)
-        assertEquals("成员应覆盖 206 个义项", 206, memberships.map { it.semanticTag }.distinct().size)
+        assertEquals("成员应覆盖 294 个音类组", 294, memberships.map { it.groupId }.distinct().size)
+        assertEquals("成员应覆盖 208 个义项", 208, memberships.map { it.semanticTag }.distinct().size)
 
         assertTrue("lang 不得为空", memberships.all { it.lang.isNotBlank() })
         assertTrue("groupId 不得为空", memberships.all { it.groupId.isNotBlank() })
