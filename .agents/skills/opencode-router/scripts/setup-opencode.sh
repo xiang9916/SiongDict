@@ -33,6 +33,10 @@ if [ -f "\$PWD/.agents/skills/opencode-router/scripts/router_cli.mjs" ]; then
   CLI_PATH="\$PWD/.agents/skills/opencode-router/scripts/router_cli.mjs"
 elif [ -f "$SCRIPT_DIR/router_cli.mjs" ]; then
   CLI_PATH="$SCRIPT_DIR/router_cli.mjs"
+elif [ -f "$SCRIPT_DIR/../scripts/router_cli.mjs" ]; then
+  CLI_PATH="$SCRIPT_DIR/../scripts/router_cli.mjs"
+elif [ -f "\$PWD/scripts/router_cli.mjs" ]; then
+  CLI_PATH="\$PWD/scripts/router_cli.mjs"
 elif [ -f "\$HOME/.opencode-router/scripts/router_cli.mjs" ]; then
   CLI_PATH="\$HOME/.opencode-router/scripts/router_cli.mjs"
 else

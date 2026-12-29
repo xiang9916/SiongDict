@@ -11,18 +11,25 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRouter } from './router_core.mjs';
 
-const VERSION = '1.0.0';
+const VERSION = '1.4.0';
 
 const USAGE = `Usage: opencode-router <command> [options]
 
 Commands:
-  explore | route_explore       Read-only exploration (--question, --workspace, --target-path, --target-paths, --max-chars)
-  implement | route_implement   Implementation task (--spec, --spec-file, --workspace, --allowed-file, --allowed-files, --verify, --verify-command)
+  explore | route_explore       Read-only exploration (--question, --workspace, --target-path, --target-paths, --max-chars, --profile, --async, --prefer-paid, --deadline-sec, --idle-timeout-sec)
+  implement | route_implement   Implementation task (--spec, --spec-file, --session-id, --timeout-sec, --workspace, --allowed-file, --allowed-files, --verify, --verify-command, --profile, --review-after-verify, --async, --prefer-paid, --deadline-sec, --idle-timeout-sec, --queue-timeout-sec)
   verify | route_verify         Verify a command or goal (--command, --goal, --command-or-goal, --workspace)
+  swarm | route_swarm           Parallel sharded fan-out/fan-in (--mode, --shared-sop, --sop-file, --tasks, --tasks-file, --profile, --max-concurrency, --isolate-worktree, --fail-fast, --workspace, --async, --prefer-paid, --deadline-sec, --idle-timeout-sec, --queue-timeout-sec)
+  review | route_review         L3 Critic adversarial review (--mode, --content, --content-file, --target-path, --target-paths, --diff-ref, --focus-area, --focus-areas, --strictness, --use-scout, --no-scout, --multimodal, --no-multimodal, --multimodal-mode, --attachment, --attachments, --workspace, --async, --prefer-paid, --deadline-sec, --idle-timeout-sec)
+  wait | route_wait             Wait for an async task (--task-id, --wait-sec)
+  cancel | route_cancel         Cancel a running async task (--task-id)
+  task | router_task            Look up a task by id (--task-id)
+  recent-tasks | recent_tasks | router_recent_tasks  List recent tasks (--limit, --status, --tool)
   status | router_status        Show router status
 
 Global options:
   --config <path>               Router config path
+  --conversation-id <id>        Conversation key for conversation-scoped free/paid cooldowns
   --json <json> | --json-input <json>  Tool input as a JSON object (CLI flags override)
   --stdin                       Read a JSON object tool input from stdin
   --compact                     Print single-line JSON
@@ -37,6 +44,19 @@ const SUBCOMMAND_ALIASES = {
   route_implement: 'implement',
   verify: 'verify',
   route_verify: 'verify',
+  swarm: 'swarm',
+  route_swarm: 'swarm',
+  review: 'review',
+  route_review: 'review',
+  wait: 'wait',
+  route_wait: 'wait',
+  cancel: 'cancel',
+  route_cancel: 'cancel',
+  task: 'task',
+  router_task: 'task',
+  'recent-tasks': 'recent-tasks',
+  recent_tasks: 'recent-tasks',
+  router_recent_tasks: 'recent-tasks',
   status: 'status',
   router_status: 'status',
 };
@@ -45,6 +65,12 @@ const TOOL_BY_COMMAND = {
   explore: 'route_explore',
   implement: 'route_implement',
   verify: 'route_verify',
+  swarm: 'route_swarm',
+  review: 'route_review',
+  wait: 'route_wait',
+  cancel: 'route_cancel',
+  task: 'router_task',
+  'recent-tasks': 'router_recent_tasks',
   status: 'router_status',
 };
 
@@ -56,6 +82,7 @@ const KNOWN_FLAGS = new Set([
   '--compact',
   '--stdin',
   '--config',
+  '--conversation-id',
   '--json',
   '--json-input',
   '--question',
@@ -64,15 +91,52 @@ const KNOWN_FLAGS = new Set([
   '--target-path',
   '--target-paths',
   '--max-chars',
+  '--profile',
   '--spec',
   '--spec-file',
+  '--session',
+  '--session-id',
+  '--timeout',
+  '--timeout-sec',
   '--allowed-file',
   '--allowed-files',
   '--verify',
   '--verify-command',
+  '--review-after-verify',
   '--command',
   '--goal',
   '--command-or-goal',
+  '--mode',
+  '--shared-sop',
+  '--sop-file',
+  '--tasks',
+  '--tasks-file',
+  '--max-concurrency',
+  '--isolate-worktree',
+  '--fail-fast',
+  '--content',
+  '--content-file',
+  '--diff-ref',
+  '--focus-area',
+  '--focus-areas',
+  '--strictness',
+  '--use-scout',
+  '--no-scout',
+  '--async',
+  '--prefer-paid',
+  '--deadline-sec',
+  '--idle-timeout-sec',
+  '--queue-timeout-sec',
+  '--task-id',
+  '--wait-sec',
+  '--limit',
+  '--status',
+  '--tool',
+  '--multimodal',
+  '--no-multimodal',
+  '--multimodal-mode',
+  '--attachment',
+  '--attachments',
 ]);
 
 class CliArgumentError extends Error {
@@ -100,6 +164,19 @@ function parseJsonObject(text, sourceLabel) {
   return parsed;
 }
 
+function parseJsonArray(text, sourceLabel) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    throw new CliArgumentError(`Invalid JSON for ${sourceLabel}: ${err.message}`);
+  }
+  if (!Array.isArray(parsed)) {
+    throw new CliArgumentError(`${sourceLabel} must be a JSON array`);
+  }
+  return parsed;
+}
+
 function splitCommaList(value) {
   return String(value ?? '')
     .split(',')
@@ -112,20 +189,53 @@ function setArrayFlag(cliInput, field, values) {
   cliInput[field] = [...existing, ...values];
 }
 
+function readTextFile(filePath, label) {
+  try {
+    return fs.readFileSync(filePath, 'utf8');
+  } catch (err) {
+    const readErr = new Error(`Failed to read ${label} ${filePath}: ${err.message}`);
+    readErr.exitCode = 1;
+    throw readErr;
+  }
+}
+
 function validateRequired(command, input) {
   if (command === 'explore') {
     if (typeof input.question !== 'string' || !input.question.trim()) {
       throw new CliArgumentError('explore requires a non-empty --question (or positional question)');
     }
   } else if (command === 'implement') {
-    if (typeof input.spec !== 'string' || !input.spec.trim()) {
-      throw new CliArgumentError('implement requires a non-empty --spec or --spec-file');
+    const hasSpec = typeof input.spec === 'string' && Boolean(input.spec.trim());
+    const hasSession = typeof input.session_id === 'string' && Boolean(input.session_id.trim());
+    if (!hasSpec && !hasSession) {
+      throw new CliArgumentError('implement requires a non-empty --spec, --spec-file, or --session-id');
     }
   } else if (command === 'verify') {
     if (typeof input.command_or_goal !== 'string' || !input.command_or_goal.trim()) {
       throw new CliArgumentError(
         'verify requires a non-empty --command, --goal, --command-or-goal (or positional argument)',
       );
+    }
+  } else if (command === 'swarm') {
+    if (input.mode !== 'readonly' && input.mode !== 'write') {
+      throw new CliArgumentError('swarm requires --mode readonly or --mode write');
+    }
+    if (typeof input.shared_sop !== 'string' || !input.shared_sop.trim()) {
+      throw new CliArgumentError('swarm requires a non-empty --shared-sop or --sop-file');
+    }
+    if (!Array.isArray(input.tasks) || input.tasks.length === 0) {
+      throw new CliArgumentError('swarm requires a non-empty --tasks or --tasks-file JSON array');
+    }
+  } else if (command === 'review') {
+    if (input.mode !== 'spec_review' && input.mode !== 'diff_review' && input.mode !== 'doc_review') {
+      throw new CliArgumentError('review requires --mode spec_review, diff_review, or doc_review');
+    }
+    if (typeof input.content !== 'string' || !input.content.trim()) {
+      throw new CliArgumentError('review requires a non-empty --content or --content-file');
+    }
+  } else if (command === 'wait' || command === 'cancel' || command === 'task') {
+    if (typeof input.task_id !== 'string' || !input.task_id.trim()) {
+      throw new CliArgumentError(`${command} requires a non-empty --task-id (or positional task_id)`);
     }
   }
 }
@@ -205,6 +315,14 @@ export function parseCliArgs(argv = []) {
         configPath = takeValue();
         continue;
       }
+      if (name === '--conversation-id') {
+        const value = takeValue();
+        if (typeof value !== 'string' || !value.trim()) {
+          throw new CliArgumentError('--conversation-id must be a non-empty string');
+        }
+        cliInput.conversation_id = value.trim();
+        continue;
+      }
       if (name === '--json' || name === '--json-input') {
         jsonInput = parseJsonObject(takeValue(), name);
         continue;
@@ -219,6 +337,46 @@ export function parseCliArgs(argv = []) {
         continue;
       }
 
+      if (command === 'explore' || command === 'implement' || command === 'swarm' || command === 'review') {
+        if (name === '--async') {
+          noValue();
+          cliInput.async = true;
+          continue;
+        }
+        if (name === '--prefer-paid') {
+          noValue();
+          cliInput.prefer_paid = true;
+          continue;
+        }
+        if (name === '--deadline-sec') {
+          const raw = takeValue();
+          const num = Number(raw.trim());
+          if (!Number.isFinite(num) || num <= 0) {
+            throw new CliArgumentError(`--deadline-sec must be a positive number: ${raw}`);
+          }
+          cliInput.deadline_sec = num;
+          continue;
+        }
+        if (name === '--idle-timeout-sec') {
+          const raw = takeValue();
+          const num = Number(raw.trim());
+          if (!Number.isFinite(num) || num < 0) {
+            throw new CliArgumentError(`--idle-timeout-sec must be a non-negative number: ${raw}`);
+          }
+          cliInput.idle_timeout_sec = num;
+          continue;
+        }
+        if ((command === 'implement' || command === 'swarm') && name === '--queue-timeout-sec') {
+          const raw = takeValue();
+          const num = Number(raw.trim());
+          if (!Number.isFinite(num) || num <= 0) {
+            throw new CliArgumentError(`--queue-timeout-sec must be a positive number: ${raw}`);
+          }
+          cliInput.queue_timeout_sec = num;
+          continue;
+        }
+      }
+
       if (command === 'explore') {
         if (name === '--question') {
           cliInput.question = takeValue();
@@ -230,6 +388,10 @@ export function parseCliArgs(argv = []) {
         }
         if (name === '--target-paths') {
           setArrayFlag(cliInput, 'target_paths', splitCommaList(takeValue()));
+          continue;
+        }
+        if (name === '--profile') {
+          cliInput.profile = takeValue();
           continue;
         }
         if (name === '--max-chars') {
@@ -247,16 +409,20 @@ export function parseCliArgs(argv = []) {
           continue;
         }
         if (name === '--spec-file') {
-          const specPath = takeValue();
-          let content;
-          try {
-            content = fs.readFileSync(specPath, 'utf8');
-          } catch (err) {
-            const readErr = new Error(`Failed to read spec file ${specPath}: ${err.message}`);
-            readErr.exitCode = 1;
-            throw readErr;
+          cliInput.spec = readTextFile(takeValue(), 'spec file');
+          continue;
+        }
+        if (name === '--session' || name === '--session-id') {
+          cliInput.session_id = takeValue();
+          continue;
+        }
+        if (name === '--timeout' || name === '--timeout-sec') {
+          const raw = takeValue();
+          const num = Number(raw.trim());
+          if (!Number.isFinite(num) || num <= 0) {
+            throw new CliArgumentError(`${name} must be a positive number: ${raw}`);
           }
-          cliInput.spec = content;
+          cliInput.timeout_sec = num;
           continue;
         }
         if (name === '--allowed-file') {
@@ -271,9 +437,174 @@ export function parseCliArgs(argv = []) {
           cliInput.verify_command = takeValue();
           continue;
         }
+        if (name === '--profile') {
+          cliInput.profile = takeValue();
+          continue;
+        }
+        if (name === '--review-after-verify') {
+          noValue();
+          cliInput.review_after_verify = true;
+          continue;
+        }
       } else if (command === 'verify') {
         if (name === '--command' || name === '--goal' || name === '--command-or-goal') {
           cliInput.command_or_goal = takeValue();
+          continue;
+        }
+      } else if (command === 'swarm') {
+        if (name === '--mode') {
+          cliInput.mode = takeValue();
+          continue;
+        }
+        if (name === '--shared-sop') {
+          cliInput.shared_sop = takeValue();
+          continue;
+        }
+        if (name === '--sop-file') {
+          cliInput.shared_sop = readTextFile(takeValue(), 'SOP file');
+          continue;
+        }
+        if (name === '--tasks') {
+          cliInput.tasks = parseJsonArray(takeValue(), '--tasks');
+          continue;
+        }
+        if (name === '--tasks-file') {
+          const filePath = takeValue();
+          cliInput.tasks = parseJsonArray(readTextFile(filePath, 'tasks file'), '--tasks-file');
+          continue;
+        }
+        if (name === '--profile') {
+          cliInput.profile = takeValue();
+          continue;
+        }
+        if (name === '--max-concurrency') {
+          const raw = takeValue();
+          const s = raw.trim();
+          if (!/^[+-]?\d+$/.test(s) || !Number.isSafeInteger(Number(s)) || Number(s) <= 0) {
+            throw new CliArgumentError(`--max-concurrency must be a positive integer: ${raw}`);
+          }
+          cliInput.max_concurrency = Number(s);
+          continue;
+        }
+        if (name === '--isolate-worktree') {
+          noValue();
+          cliInput.isolate_worktree = true;
+          continue;
+        }
+        if (name === '--fail-fast') {
+          noValue();
+          cliInput.fail_fast = true;
+          continue;
+        }
+      } else if (command === 'review') {
+        if (name === '--mode') {
+          cliInput.mode = takeValue();
+          continue;
+        }
+        if (name === '--content') {
+          cliInput.content = takeValue();
+          continue;
+        }
+        if (name === '--content-file') {
+          cliInput.content = readTextFile(takeValue(), 'content file');
+          continue;
+        }
+        if (name === '--target-path') {
+          setArrayFlag(cliInput, 'target_paths', [takeValue()]);
+          continue;
+        }
+        if (name === '--target-paths') {
+          setArrayFlag(cliInput, 'target_paths', splitCommaList(takeValue()));
+          continue;
+        }
+        if (name === '--diff-ref') {
+          cliInput.diff_ref = takeValue();
+          continue;
+        }
+        if (name === '--focus-area') {
+          setArrayFlag(cliInput, 'focus_areas', [takeValue()]);
+          continue;
+        }
+        if (name === '--focus-areas') {
+          setArrayFlag(cliInput, 'focus_areas', splitCommaList(takeValue()));
+          continue;
+        }
+        if (name === '--strictness') {
+          cliInput.strictness = takeValue();
+          continue;
+        }
+        if (name === '--use-scout') {
+          noValue();
+          cliInput.use_scout = true;
+          continue;
+        }
+        if (name === '--no-scout') {
+          noValue();
+          cliInput.use_scout = false;
+          continue;
+        }
+        if (name === '--multimodal') {
+          noValue();
+          cliInput.multimodal = 'force';
+          continue;
+        }
+        if (name === '--no-multimodal') {
+          noValue();
+          cliInput.multimodal = 'off';
+          continue;
+        }
+        if (name === '--multimodal-mode') {
+          const raw = takeValue();
+          const mm = raw.trim().toLowerCase();
+          if (mm !== 'auto' && mm !== 'force' && mm !== 'off') {
+            throw new CliArgumentError(`--multimodal-mode must be auto, force, or off: ${raw}`);
+          }
+          cliInput.multimodal = mm;
+          continue;
+        }
+        if (name === '--attachment') {
+          setArrayFlag(cliInput, 'attachments', [takeValue()]);
+          continue;
+        }
+        if (name === '--attachments') {
+          setArrayFlag(cliInput, 'attachments', splitCommaList(takeValue()));
+          continue;
+        }
+      } else if (command === 'wait') {
+        if (name === '--task-id') {
+          cliInput.task_id = takeValue();
+          continue;
+        }
+        if (name === '--wait-sec') {
+          const raw = takeValue();
+          const num = Number(raw.trim());
+          if (!Number.isFinite(num) || num < 0) {
+            throw new CliArgumentError(`--wait-sec must be a non-negative number: ${raw}`);
+          }
+          cliInput.wait_sec = num;
+          continue;
+        }
+      } else if (command === 'cancel' || command === 'task') {
+        if (name === '--task-id') {
+          cliInput.task_id = takeValue();
+          continue;
+        }
+      } else if (command === 'recent-tasks') {
+        if (name === '--limit') {
+          const raw = takeValue();
+          const s = raw.trim();
+          if (!/^[+-]?\d+$/.test(s) || !Number.isSafeInteger(Number(s)) || Number(s) <= 0) {
+            throw new CliArgumentError(`--limit must be a positive integer: ${raw}`);
+          }
+          cliInput.limit = Number(s);
+          continue;
+        }
+        if (name === '--status') {
+          cliInput.status = takeValue();
+          continue;
+        }
+        if (name === '--tool') {
+          cliInput.tool = takeValue();
           continue;
         }
       }
@@ -342,6 +673,20 @@ export function parseCliArgs(argv = []) {
         );
       }
       cliInput[field] = positionals[0];
+    }
+  } else if (command === 'wait' || command === 'cancel' || command === 'task') {
+    if (positionals.length > 0) {
+      if (Object.prototype.hasOwnProperty.call(cliInput, 'task_id')) {
+        throw new CliArgumentError(
+          `Unexpected positional argument: ${positionals[0]} (already provided via --task-id)`,
+        );
+      }
+      if (positionals.length > 1) {
+        throw new CliArgumentError(
+          `Unexpected extra positional arguments: ${positionals.slice(1).join(' ')}`,
+        );
+      }
+      cliInput.task_id = positionals[0];
     }
   } else if (positionals.length > 0) {
     throw new CliArgumentError(`Unexpected positional argument for ${command}: ${positionals[0]}`);
@@ -440,9 +785,29 @@ export async function runCli(argv = [], deps = {}) {
 
     validateRequired(parsed.command, input);
 
+    const hasInjectedRouter = Boolean(d.router && typeof d.router === 'object');
+    if (input.async === true && !hasInjectedRouter) {
+      throw new CliArgumentError(
+        "--async requires the long-lived MCP server; standalone CLI is one-shot. Run the command in the background in your shell and use 'opencode-router task <id>' or 'recent-tasks' to inspect persisted results.",
+      );
+    }
+    if (
+      !hasInjectedRouter &&
+      input.async !== true &&
+      input.auto_background === undefined &&
+      (parsed.command === 'explore' ||
+        parsed.command === 'implement' ||
+        parsed.command === 'review' ||
+        parsed.command === 'swarm')
+    ) {
+      // A one-shot CLI process cannot keep an in-process background task alive
+      // after returning, so keep synchronous sync_deadline_sec timeout behavior.
+      input.auto_background = false;
+    }
+
     const createRouterFn = typeof d.createRouter === 'function' ? d.createRouter : createRouter;
     let router;
-    if (d.router && typeof d.router === 'object') {
+    if (hasInjectedRouter) {
       router = d.router;
     } else {
       const routerOptions = {};
@@ -450,16 +815,35 @@ export async function runCli(argv = [], deps = {}) {
       router = createRouterFn(routerOptions);
     }
 
+    const cliCallOptions = !hasInjectedRouter ? { enforceSyncDeadline: false } : undefined;
     let result;
     switch (parsed.command) {
       case 'explore':
-        result = await router.routeExplore(input);
+        result = await router.routeExplore(input, cliCallOptions);
         break;
       case 'implement':
-        result = await router.routeImplement(input);
+        result = await router.routeImplement(input, cliCallOptions);
         break;
       case 'verify':
-        result = await router.routeVerify(input);
+        result = await router.routeVerify(input, cliCallOptions);
+        break;
+      case 'swarm':
+        result = await router.routeSwarm(input, cliCallOptions);
+        break;
+      case 'review':
+        result = await router.routeReview(input, cliCallOptions);
+        break;
+      case 'wait':
+        result = await router.routeWait(input);
+        break;
+      case 'cancel':
+        result = await router.routeCancel(input);
+        break;
+      case 'task':
+        result = await router.routerTask(input);
+        break;
+      case 'recent-tasks':
+        result = await router.routerRecentTasks(input);
         break;
       case 'status':
         result = await router.routerStatus();
