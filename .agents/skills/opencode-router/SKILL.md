@@ -110,10 +110,25 @@ opencode-router implement \
 - 确认 `verify_exit_code === 0`；若失败，核对 `verify_errors` 与熔断结论。
 - NEVER let a subagent run `git commit` or `git push`; NEVER print or leak `OPENCODE_API_KEY` or any other secret.
 
-## 辅助与进阶命令（v1.4 异步句柄 / 历史任务 / 均衡路由 / 可靠性）
+## 辅助与进阶命令（v1.5 动态工作流 / 作用域黑板 / 异步句柄 / 均衡路由）
 
 ```bash
-# 并行分片 Swarm（默认付费档位 coder: opencode-go/deepseek-v4.1-flash#high）
+# 多阶段动态工作流（自动挂载隔离黑板；中间过程内部过滤流转；支持并行分支、when 条件与受控返工）
+opencode-router workflow --plan-file .workflow-plan.json --prefer-paid --workspace "$PWD"
+
+# 工作流遇致命阻塞暂停后，主控写入权威裁决并原位续跑
+opencode-router workflow \
+  --resume \
+  --workflow-id <workflow_id> \
+  --decisions '[{"type":"contract","title":"L0 裁决","content":"统一采用方案 A 接口契约"}]' \
+  --workspace "$PWD"
+
+# 查看或写入任务级作用域黑板（仅信息互通，严禁调度；任务结束自动只读归档）
+opencode-router blackboard --list
+opencode-router blackboard --scope-id <scope_id> --type blocker
+opencode-router blackboard --scope-id <scope_id> --write --type contract --title "API 契约" --content "..."
+
+# 并行分片 Swarm（默认付费档位 coder: opencode-go/deepseek-v4.1-flash#high，自动启用本批次隔离黑板）
 opencode-router swarm \
   --mode readonly \
   --shared-sop "按统一清单审计每个模块的边界条件与错误处理" \
@@ -152,8 +167,9 @@ opencode-router recent-tasks --limit 10 --status done
 opencode-router explore --question "..." --prefer-paid --workspace "$PWD"
 opencode-router implement --spec-file .spec.md --allowed-file src/a.mjs --profile coder_fast --verify "npm test" --workspace "$PWD"
 
-# 查看 OpenCode 版本、热服务状态、并发上限、L3 Critic、Swarm 档位、强制路由策略与 last_call
+# 查看 OpenCode 版本、热服务状态、并发上限、工作流/黑板护栏、L3 Critic、Swarm 档位、强制路由策略与 last_call
 opencode-router status
 ```
 
 `router-config.json` 每次调用热加载，修改后下一次调用即生效；`OPENCODE_API_KEY` 应通过 Antigravity Remote 的 Network secret（host `opencode.ai`）注入，禁止写入仓库或打印。
+

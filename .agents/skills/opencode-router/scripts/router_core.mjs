@@ -21,6 +21,25 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStateStore, generateTaskId, resolveTierNodeId } from './router_state.mjs';
+import {
+  BLACKBOARD_TYPES,
+  DEFAULT_BLACKBOARD,
+  createBlackboardStore,
+  generateScopeId,
+  summarizeBlackboard,
+  buildBlackboardPromptSection,
+  extractBlackboardEntriesFromText,
+  detectContractConflicts,
+} from './router_blackboard.mjs';
+import {
+  DEFAULT_WORKFLOW,
+  WORKFLOW_STAGE_KINDS,
+  validateWorkflowPlan,
+  executeWorkflow,
+  loadWorkflowCheckpoint,
+} from './router_workflow.mjs';
+
+export { DEFAULT_WORKFLOW, DEFAULT_BLACKBOARD, BLACKBOARD_TYPES };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -563,6 +582,20 @@ function clampNumberRange(value, min, max, fallback) {
   return Math.min(max, Math.max(min, n));
 }
 
+function clampIntRange(value, min, max, fallback) {
+  if (value === undefined || value === null || value === '') return fallback;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.floor(n)));
+}
+
+function clampIntMin(value, min, fallback) {
+  if (value === undefined || value === null || value === '') return fallback;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.floor(n));
+}
+
 function parseEnvFlag(value) {
   if (value === undefined || value === null || String(value).trim() === '') return undefined;
   const s = String(value).trim().toLowerCase();
@@ -987,6 +1020,82 @@ export function loadConfig(configPath) {
     parsed.swarm && typeof parsed.swarm === 'object' && !Array.isArray(parsed.swarm)
       ? parsed.swarm
       : {};
+  const workflowObj =
+    parsed.workflow && typeof parsed.workflow === 'object' && !Array.isArray(parsed.workflow)
+      ? parsed.workflow
+      : {};
+  const blackboardObj =
+    parsed.blackboard && typeof parsed.blackboard === 'object' && !Array.isArray(parsed.blackboard)
+      ? parsed.blackboard
+      : {};
+  const workflow = {
+    ...DEFAULT_WORKFLOW,
+    ...workflowObj,
+    max_stages: clampIntRange(workflowObj.max_stages, 1, 64, DEFAULT_WORKFLOW.max_stages),
+    max_parallel_per_stage: clampIntRange(
+      workflowObj.max_parallel_per_stage,
+      1,
+      16,
+      DEFAULT_WORKFLOW.max_parallel_per_stage,
+    ),
+    max_total_reworks: clampIntRange(
+      workflowObj.max_total_reworks,
+      0,
+      20,
+      DEFAULT_WORKFLOW.max_total_reworks,
+    ),
+    default_verify_fix_rounds: clampIntRange(
+      workflowObj.default_verify_fix_rounds,
+      0,
+      5,
+      DEFAULT_WORKFLOW.default_verify_fix_rounds,
+    ),
+    default_review_rework_rounds: clampIntRange(
+      workflowObj.default_review_rework_rounds,
+      0,
+      5,
+      DEFAULT_WORKFLOW.default_review_rework_rounds,
+    ),
+    max_stage_summary_chars: clampIntMin(
+      workflowObj.max_stage_summary_chars,
+      100,
+      DEFAULT_WORKFLOW.max_stage_summary_chars,
+    ),
+    max_final_summary_chars: clampIntMin(
+      workflowObj.max_final_summary_chars,
+      200,
+      DEFAULT_WORKFLOW.max_final_summary_chars,
+    ),
+  };
+  const blackboard = {
+    ...DEFAULT_BLACKBOARD,
+    ...blackboardObj,
+    enabled: blackboardObj.enabled !== false,
+    max_entries_per_scope: clampIntRange(
+      blackboardObj.max_entries_per_scope,
+      10,
+      500,
+      DEFAULT_BLACKBOARD.max_entries_per_scope,
+    ),
+    max_entry_chars: clampIntRange(
+      blackboardObj.max_entry_chars,
+      80,
+      2000,
+      DEFAULT_BLACKBOARD.max_entry_chars,
+    ),
+    max_prompt_chars: clampIntRange(
+      blackboardObj.max_prompt_chars,
+      300,
+      10000,
+      DEFAULT_BLACKBOARD.max_prompt_chars,
+    ),
+    max_prompt_entries: clampIntRange(
+      blackboardObj.max_prompt_entries,
+      4,
+      100,
+      DEFAULT_BLACKBOARD.max_prompt_entries,
+    ),
+  };
   const swarmProfilesRaw =
     swarmObj.profiles && typeof swarmObj.profiles === 'object' && !Array.isArray(swarmObj.profiles)
       ? swarmObj.profiles
@@ -1200,6 +1309,8 @@ export function loadConfig(configPath) {
       port: clampPositiveInt(dashboardObj.port, DEFAULT_DASHBOARD.port),
       auto_start: dashboardObj.auto_start !== false,
     },
+    workflow,
+    blackboard,
   };
 }
 
@@ -1261,6 +1372,13 @@ export function estimatePromptTokens(prompt) {
  * local hot servers and the built-in background service never go through a proxy.
  * Also ensures ~/.opencode/bin is on PATH so non-login shells can find opencode.
  */
+export function isWorkerSubagentContext() {
+  return (
+    process.env.OPENCODE_ROUTER_SUBAGENT === '1' ||
+    process.env.OPENCODE_ROUTER_WORKER_ROLE === 'worker'
+  );
+}
+
 export function buildChildEnv(extraEnv = {}) {
   const env = { ...process.env, ...(extraEnv && typeof extraEnv === 'object' ? extraEnv : {}) };
   const existing = env.NO_PROXY || env.no_proxy || '';
@@ -3677,7 +3795,7 @@ export function validateDisjointAllowedFiles(tasks, workspaceDir) {
   return { ok: true };
 }
 
-function buildSwarmShardPrompt({ workspaceDir, mode, sharedSop, shard }) {
+function buildSwarmShardPrompt({ workspaceDir, mode, sharedSop, shard, blackboardSection = '' }) {
   const allowedFiles = normalizeStringList(shard.allowed_files);
   const lines = [
     `You are a Swarm ${mode === 'write' ? 'write' : 'read-only'} worker executing shard "${shard.id}".`,
@@ -3685,10 +3803,12 @@ function buildSwarmShardPrompt({ workspaceDir, mode, sharedSop, shard }) {
     '',
     '## Shared SOP (apply strictly)',
     sharedSop,
-    '',
-    '## Shard Target',
-    shard.target,
   ];
+  const bbSection = typeof blackboardSection === 'string' ? blackboardSection.trim() : '';
+  if (bbSection) {
+    lines.push('', bbSection);
+  }
+  lines.push('', '## Shard Target', shard.target);
   if (shard.extra_spec) {
     lines.push('', '## Shard-Specific Instructions', String(shard.extra_spec));
   }
@@ -3875,6 +3995,51 @@ export function createRouter(deps = {}) {
   };
   const stateStore = deps.stateStore || createStateStore({ persist: deps.persistState !== false });
 
+  let initialCfg = null;
+  try {
+    initialCfg = loadConfig(configPath);
+  } catch {
+    initialCfg = {
+      log_dir: DEFAULT_LOG_DIR,
+      blackboard: { ...DEFAULT_BLACKBOARD },
+    };
+  }
+  const initialLogDir = initialCfg?.log_dir || DEFAULT_LOG_DIR;
+  const blackboardStore = createBlackboardStore({
+    logDir: initialLogDir,
+    config: initialCfg?.blackboard || DEFAULT_BLACKBOARD,
+    onScopeChange: (scope) => {
+      try {
+        const parentTaskId =
+          typeof scope?.parent_task_id === 'string' && scope.parent_task_id.trim()
+            ? scope.parent_task_id.trim()
+            : null;
+        if (!parentTaskId) return;
+        if (!stateStore.getTask(parentTaskId)) return;
+        stateStore.updateTask(parentTaskId, {
+          blackboard_id: scope.scope_id,
+          blackboard_summary: summarizeBlackboard(scope),
+        });
+      } catch {
+        /* non-fatal */
+      }
+    },
+  });
+
+  function taskLinkage(input = {}, callOptions = {}) {
+    const linkage = {};
+    const rawParent =
+      (typeof input?.parent_task_id === 'string' && input.parent_task_id.trim()) ||
+      (typeof callOptions?.parentTaskId === 'string' && callOptions.parentTaskId.trim()) ||
+      null;
+    if (rawParent) linkage.parent_task_id = rawParent;
+    for (const key of ['workflow_id', 'stage_id', 'blackboard_id']) {
+      const raw = input?.[key];
+      if (typeof raw === 'string' && raw.trim()) linkage[key] = raw.trim();
+    }
+    return linkage;
+  }
+
   const taskSemaphore = createSemaphore(DEFAULT_CONCURRENCY.max_parallel_tasks);
   const writeSemaphore = createSemaphore(DEFAULT_CONCURRENCY.max_parallel_writes);
   const backgroundTasks = new Map();
@@ -3905,6 +4070,7 @@ export function createRouter(deps = {}) {
   function getConfig(_workspace = process.cwd()) {
     const cfg = loadConfig(configPath);
     stateStore.setLogDir(cfg.log_dir);
+    blackboardStore.setLogDir(cfg.log_dir);
     taskSemaphore.setLimit(cfg.concurrency?.max_parallel_tasks || DEFAULT_CONCURRENCY.max_parallel_tasks);
     writeSemaphore.setLimit(cfg.concurrency?.max_parallel_writes || DEFAULT_CONCURRENCY.max_parallel_writes);
     return cfg;
@@ -4154,7 +4320,9 @@ export function createRouter(deps = {}) {
         }
         const existing = stateStore.getTask(taskId, { reload: false });
         const resultStatus = res?.status || 'failed';
-        const isFailure = !['ok', 'passed', 'diagnosed', 'partial'].includes(resultStatus);
+        const isFailure =
+          res?.status &&
+          !['ok', 'passed', 'diagnosed', 'partial', 'paused_for_orchestrator'].includes(res.status);
         const summary = res?.summary ?? existing?.summary ?? null;
         const errorField = res?.error ?? (isFailure ? summary || resultStatus : null);
         const finishInfo = {
@@ -4183,6 +4351,13 @@ export function createRouter(deps = {}) {
         if (res && res.fallback_level !== undefined) finishInfo.fallback_level = res.fallback_level;
         if (res && res.fallback_reasons !== undefined) finishInfo.fallback_reasons = res.fallback_reasons;
         if (res && res.model_used !== undefined) finishInfo.model_used = res.model_used;
+        if (res && res.workflow_id !== undefined) finishInfo.workflow_id = res.workflow_id;
+        if (res && res.stage_id !== undefined) finishInfo.stage_id = res.stage_id;
+        if (res && res.workflow_state !== undefined) finishInfo.workflow_state = res.workflow_state;
+        if (res && res.blackboard_id !== undefined) finishInfo.blackboard_id = res.blackboard_id;
+        if (res && res.blackboard_summary !== undefined) {
+          finishInfo.blackboard_summary = res.blackboard_summary;
+        }
         try {
           stateStore.finishTask(taskId, finishInfo);
         } catch {
@@ -4433,6 +4608,11 @@ export function createRouter(deps = {}) {
       durationMs: 0,
       progress: createNdjsonProgressTracker().snapshot(),
     });
+    const workerEnv = {
+      ...(env && typeof env === 'object' ? env : {}),
+      OPENCODE_ROUTER_SUBAGENT: '1',
+      OPENCODE_ROUTER_WORKER_ROLE: 'worker',
+    };
     if (deadlineAt !== null && deadlineAt - nowFn() <= 1000) {
       return deadlineResult();
     }
@@ -4455,7 +4635,7 @@ export function createRouter(deps = {}) {
             return normalizeExecResult(
               await runProcessImpl('opencode', args, {
                 cwd: workspaceDir,
-                env: buildChildEnv(env),
+                env: buildChildEnv(workerEnv),
                 timeoutMs: effectiveTimeoutSec * 1000,
                 timeoutSec: effectiveTimeoutSec,
                 timeout_sec: effectiveTimeoutSec,
@@ -4485,7 +4665,7 @@ export function createRouter(deps = {}) {
             args,
             cwd: workspaceDir,
             timeoutSec: effectiveTimeoutSec,
-            env,
+            env: workerEnv,
             idleTimeoutSec,
             signal,
             onProgress,
@@ -5155,6 +5335,7 @@ export function createRouter(deps = {}) {
           initial_tier: 'L1',
           initial_model: formatModelSpec(cfg.explore.model, cfg.explore.variant),
           target_paths: normalizeStringList(input.target_paths),
+          ...taskLinkage(input, callOptions),
           log_dir: cfg.log_dir,
           started_at: startedAtIso,
         }),
@@ -5174,6 +5355,7 @@ export function createRouter(deps = {}) {
         initial_tier: 'L1',
         initial_model: formatModelSpec(cfg.explore.model, cfg.explore.variant),
         target_paths: normalizeStringList(input.target_paths),
+        ...taskLinkage(input, callOptions),
         log_dir: cfg.log_dir,
         started_at: startedAtIso,
       }),
@@ -5207,6 +5389,7 @@ export function createRouter(deps = {}) {
       initial_tier: 'L1',
       initial_model: formatModelSpec(primaryTier.model, primaryTier.variant),
       target_paths: targetPaths,
+      ...taskLinkage(input, callOptions),
       log_dir: cfg.log_dir,
       async: Boolean(callOptions?.asyncTask),
     });
@@ -5391,6 +5574,7 @@ export function createRouter(deps = {}) {
           initial_model: formatModelSpec(initialModelTier.model, initialModelTier.variant),
           allowed_files: allowedFiles,
           verify_command: verifyCommand || null,
+          ...taskLinkage(input, callOptions),
           log_dir: cfg.log_dir,
           started_at: startedAtIso,
           session_id: sessionId,
@@ -5419,6 +5603,7 @@ export function createRouter(deps = {}) {
           initial_model: formatModelSpec(initialModelTier.model, initialModelTier.variant),
           allowed_files: allowedFiles,
           verify_command: verifyCommand || null,
+          ...taskLinkage(input, callOptions),
           log_dir: cfg.log_dir,
           started_at: startedAtIso,
           session_id: sessionId,
@@ -5476,6 +5661,7 @@ export function createRouter(deps = {}) {
       initial_model: formatModelSpec(primaryTier.model, primaryTier.variant),
       allowed_files: allowedFiles,
       verify_command: verifyCommand || null,
+      ...taskLinkage(input, callOptions),
       log_dir: cfg.log_dir,
       async: Boolean(callOptions?.asyncTask),
       session_id: sessionId,
@@ -5849,6 +6035,7 @@ export function createRouter(deps = {}) {
       initial_tier: commandLike ? 'shell' : 'L1',
       initial_model: commandLike ? 'Direct Shell' : formatModelSpec(cfg.explore.model, cfg.explore.variant),
       verify_command: commandLike ? commandOrGoal : null,
+      ...taskLinkage(input, callOptions),
       log_dir: cfg.log_dir,
       async: Boolean(callOptions?.asyncTask),
     });
@@ -6175,9 +6362,10 @@ export function createRouter(deps = {}) {
     );
     const strictness = input.strictness === 'normal' ? 'normal' : 'adversarial';
     const diffRef = typeof input.diff_ref === 'string' ? input.diff_ref.trim() : '';
-    const parentTaskId = typeof input.parent_task_id === 'string' && input.parent_task_id.trim()
-      ? input.parent_task_id.trim()
-      : null;
+    const parentTaskId =
+      (typeof input.parent_task_id === 'string' && input.parent_task_id.trim()) ||
+      (typeof callOptions?.parentTaskId === 'string' && callOptions.parentTaskId.trim()) ||
+      null;
 
     if (input.async === true) {
       return startBackgroundTask({
@@ -6193,6 +6381,7 @@ export function createRouter(deps = {}) {
           target_paths: targetPaths,
           parent_task_id: parentTaskId,
           review_mode: mode,
+          ...taskLinkage(input, callOptions),
           log_dir: cfg.log_dir,
           started_at: startedAtIso,
         }),
@@ -6214,6 +6403,7 @@ export function createRouter(deps = {}) {
         target_paths: targetPaths,
         parent_task_id: parentTaskId,
         review_mode: mode,
+        ...taskLinkage(input, callOptions),
         log_dir: cfg.log_dir,
         started_at: startedAtIso,
       }),
@@ -6314,6 +6504,7 @@ export function createRouter(deps = {}) {
       target_paths: targetPaths,
       parent_task_id: parentTaskId,
       review_mode: mode,
+      ...taskLinkage(input, callOptions),
       log_dir: cfg.log_dir,
       async: Boolean(callOptions?.asyncTask),
     });
@@ -6930,6 +7121,13 @@ export function createRouter(deps = {}) {
     );
     const tiers = tierList(cfg, 'swarm', profileName, null, Math.max(1, effectiveConcurrency));
     const primaryTier = tiers[0] || DEFAULT_SWARM.profiles.coder;
+    const inheritedBlackboardId =
+      typeof input.blackboard_id === 'string' && input.blackboard_id.trim()
+        ? input.blackboard_id.trim()
+        : null;
+    const blackboardEnabled =
+      Boolean(inheritedBlackboardId) ||
+      (input.blackboard_enabled !== false && cfg.blackboard?.enabled !== false);
 
     if (input.async === true) {
       return startBackgroundTask({
@@ -6946,6 +7144,7 @@ export function createRouter(deps = {}) {
           swarm_mode: mode,
           swarm_profile: profileName,
           total_shards: normalizedTasks.length,
+          ...taskLinkage(input, callOptions),
           log_dir: cfg.log_dir,
           started_at: startedAtIso,
         }),
@@ -6968,6 +7167,7 @@ export function createRouter(deps = {}) {
         swarm_mode: mode,
         swarm_profile: profileName,
         total_shards: normalizedTasks.length,
+        ...taskLinkage(input, callOptions),
         log_dir: cfg.log_dir,
         started_at: startedAtIso,
       }),
@@ -6988,6 +7188,51 @@ export function createRouter(deps = {}) {
     const queueTimeoutMs =
       (Number.isFinite(rawQueueTimeout) && rawQueueTimeout >= 0 ? rawQueueTimeout : 15) * 1000;
 
+    // Scoped blackboard lifecycle: validation already passed above; create or
+    // inherit the scope only now, and always archive owned scopes in finally.
+    let scopeId = null;
+    let ownsBlackboard = false;
+    let initialBlackboardSummary = null;
+    const blackboardWarnings = [];
+    if (blackboardEnabled) {
+      if (inheritedBlackboardId) {
+        scopeId = inheritedBlackboardId;
+        ownsBlackboard = false;
+      } else {
+        scopeId = generateScopeId('bb', batchId);
+        ownsBlackboard = true;
+        try {
+          const createdScope = await blackboardStore.createScope({
+            scope_id: scopeId,
+            parent_task_id: batchId,
+            scope_kind: 'swarm',
+            title: String(input.title ?? '').trim() || `Swarm ${mode} (${profileName})`,
+            workspace_dir: workspaceDir,
+            initial_entries: Array.isArray(input.initial_blackboard) ? input.initial_blackboard : [],
+          });
+          if (createdScope) initialBlackboardSummary = summarizeBlackboard(createdScope);
+        } catch (err) {
+          blackboardWarnings.push({
+            code: 'BLACKBOARD_CREATE_FAILED',
+            message: err?.message || String(err),
+            scope_id: scopeId,
+          });
+          if (ownsBlackboard) {
+            scopeId = null;
+            ownsBlackboard = false;
+          }
+        }
+      }
+      if (scopeId && !initialBlackboardSummary) {
+        try {
+          const existingScope = await blackboardStore.getScope(scopeId);
+          if (existingScope) initialBlackboardSummary = summarizeBlackboard(existingScope);
+        } catch {
+          /* non-fatal */
+        }
+      }
+    }
+
     const batchTask = stateStore.startTask({
       id: batchId,
       tool: 'route_swarm',
@@ -6999,20 +7244,69 @@ export function createRouter(deps = {}) {
       swarm_mode: mode,
       swarm_profile: profileName,
       total_shards: normalizedTasks.length,
+      ...taskLinkage(input, callOptions),
+      blackboard_id: scopeId || null,
+      blackboard_summary: initialBlackboardSummary,
       log_dir: cfg.log_dir,
       async: Boolean(callOptions?.asyncTask),
     });
 
-    const server = await detectServerNow(cfg);
-    const perShardSummaryMax = Math.max(
-      240,
-      Math.min(600, Math.floor(cfg.max_output_chars / Math.max(1, Math.min(normalizedTasks.length, 4)))),
-    );
+    const appendSwarmBlackboardEntries = async (shard, entries, opts = {}) => {
+      if (!scopeId || !Array.isArray(entries) || entries.length === 0) return;
+      try {
+        const res = await blackboardStore.appendEntries(scopeId, entries, {
+          allowOrchestrator: opts.allowOrchestrator === true,
+        });
+        if (res && Array.isArray(res.rejected) && res.rejected.length > 0) {
+          blackboardWarnings.push({
+            shard_id: shard?.id ?? null,
+            code: 'BLACKBOARD_ENTRY_REJECTED',
+            reasons: res.rejected.map((r) => r.rejected_reason),
+          });
+        }
+      } catch (err) {
+        blackboardWarnings.push({
+          shard_id: shard?.id ?? null,
+          code: err?.code || 'BLACKBOARD_APPEND_FAILED',
+          message: err?.message || String(err),
+        });
+      }
+    };
+
+    const appendShardBlocker = async (shard, status, detail, opts = {}) => {
+      if (!scopeId || status === 'ok') return;
+      const isConflict = opts.fatal === true || status === 'conflict';
+      const cleanDetail = detail
+        ? String(detail).replace(/\s+/g, ' ').trim().slice(0, 240)
+        : '';
+      const entry = {
+        type: 'blocker',
+        severity: isConflict ? 'fatal' : 'warning',
+        title: isConflict
+          ? `Shard ${shard.id} merge conflict`
+          : `Shard ${shard.id} ${status}`,
+        content: isConflict
+          ? `Worktree merge conflict for shard "${shard.id}"${cleanDetail ? `: ${cleanDetail}` : ''}`
+          : `Shard "${shard.id}" finished with status "${status}"${cleanDetail ? `: ${cleanDetail}` : ''}`,
+        author: 'shard:' + shard.id,
+        shard_id: shard.id,
+        stage_id: input.stage_id || null,
+        authority: 'worker',
+      };
+      await appendSwarmBlackboardEntries(shard, [entry], { allowOrchestrator: false });
+    };
 
     const shardOutputs = new Array(normalizedTasks.length);
     const worktreePatches = new Array(normalizedTasks.length);
     let aborted = false;
     let nextIndex = 0;
+
+    try {
+    const server = await detectServerNow(cfg);
+    const perShardSummaryMax = Math.max(
+      240,
+      Math.min(600, Math.floor(cfg.max_output_chars / Math.max(1, Math.min(normalizedTasks.length, 4)))),
+    );
 
     async function runOneShard(idx) {
       const shard = normalizedTasks[idx];
@@ -7046,6 +7340,13 @@ export function createRouter(deps = {}) {
         parent_task_id: batchTask.id,
         swarm_mode: mode,
         swarm_profile: profileName,
+        ...(typeof input.workflow_id === 'string' && input.workflow_id.trim()
+          ? { workflow_id: input.workflow_id.trim() }
+          : {}),
+        ...(typeof input.stage_id === 'string' && input.stage_id.trim()
+          ? { stage_id: input.stage_id.trim() }
+          : {}),
+        blackboard_id: scopeId || null,
         log_dir: cfg.log_dir,
         async: Boolean(callOptions?.asyncTask),
       });
@@ -7070,11 +7371,27 @@ export function createRouter(deps = {}) {
           execDir = worktreeDir;
         }
 
+        let blackboardSection = '';
+        if (scopeId) {
+          try {
+            const freshScope = await blackboardStore.getScope(scopeId);
+            if (freshScope) {
+              blackboardSection = buildBlackboardPromptSection(freshScope, {
+                maxChars: cfg.blackboard?.max_prompt_chars ?? DEFAULT_BLACKBOARD.max_prompt_chars,
+                maxEntries: cfg.blackboard?.max_prompt_entries ?? DEFAULT_BLACKBOARD.max_prompt_entries,
+                shardId: shard.id,
+              });
+            }
+          } catch {
+            /* non-fatal */
+          }
+        }
         const prompt = buildSwarmShardPrompt({
           workspaceDir: execDir,
           mode,
           sharedSop,
           shard,
+          blackboardSection,
         });
         const runMode = mode === 'write' ? 'swarm_write' : 'swarm_readonly';
         const enableCoderProgressCheck = mode === 'write' && profileName === 'coder';
@@ -7177,6 +7494,25 @@ export function createRouter(deps = {}) {
         } else {
           rawSummary = buildFailureSummary(seq.failure, seq.fallbackReasons);
         }
+        let cleanedRawSummary = rawSummary;
+        if (scopeId) {
+          const extracted = extractBlackboardEntriesFromText(rawSummary);
+          if (extracted && typeof extracted.cleanedText === 'string') {
+            cleanedRawSummary = extracted.cleanedText;
+          }
+          if (extracted && Array.isArray(extracted.entries) && extracted.entries.length > 0) {
+            await appendSwarmBlackboardEntries(
+              shard,
+              extracted.entries.map((e) => ({
+                ...e,
+                author: 'shard:' + shard.id,
+                shard_id: shard.id,
+                stage_id: input.stage_id || null,
+              })),
+              { allowOrchestrator: false },
+            );
+          }
+        }
         const lastAttempt = [...seq.attempts].reverse().find((a) => !a.skipped);
 
         const logPath = writeFullLog(cfg.log_dir, `route_swarm_${safeShardId}`, {
@@ -7215,7 +7551,7 @@ export function createRouter(deps = {}) {
           stderr: lastAttempt?.stderr,
         });
 
-        const summary = truncateOutput(rawSummary, perShardSummaryMax, logPath);
+        const summary = truncateOutput(cleanedRawSummary, perShardSummaryMax, logPath);
         const shardSessionId =
           (seq.ok ? seq.parsed?.sessionID : seq.failure?.parsed?.sessionID) ||
           seq.progress?.session_id ||
@@ -7251,6 +7587,9 @@ export function createRouter(deps = {}) {
           timed_out: shardTimedOut,
         });
 
+        if (status !== 'ok') {
+          await appendShardBlocker(shard, status, summary);
+        }
         if (status !== 'ok' && failFast) {
           aborted = true;
         }
@@ -7342,6 +7681,9 @@ export function createRouter(deps = {}) {
           async: Boolean(callOptions?.asyncTask),
           duration_ms: shardDurationMs,
         });
+        if (lockStatus !== 'ok') {
+          await appendShardBlocker(shard, lockStatus, errMsg);
+        }
         if (failFast) aborted = true;
         shardOutputs[idx] = lockOutput;
       } finally {
@@ -7421,6 +7763,9 @@ export function createRouter(deps = {}) {
                   summary: `${out.summary}\n[worktree merge conflict; patch saved: ${savedPatch}]`,
                   duration_ms: out.duration_ms,
                 });
+                await appendShardBlocker(normalizedTasks[idx], 'conflict', `patch saved: ${savedPatch}`, {
+                  fatal: true,
+                });
               }
             } else {
               const savedPatch = path.resolve(cfg.log_dir, `${batchId}-${info.safeShardId}-conflict.patch`);
@@ -7434,6 +7779,9 @@ export function createRouter(deps = {}) {
                 patch_path: savedPatch,
                 summary: `${out.summary}\n[worktree merge conflict; patch saved: ${savedPatch}]`,
                 duration_ms: out.duration_ms,
+              });
+              await appendShardBlocker(normalizedTasks[idx], 'conflict', `patch saved: ${savedPatch}`, {
+                fatal: true,
               });
             }
           } finally {
@@ -7458,6 +7806,25 @@ export function createRouter(deps = {}) {
         }
       }
     }
+    } finally {
+      if (ownsBlackboard && scopeId) {
+        try {
+          await blackboardStore.archiveScope(scopeId);
+        } catch {
+          /* non-fatal */
+        }
+      }
+    }
+
+    let finalScope = null;
+    if (scopeId) {
+      try {
+        finalScope = await blackboardStore.getScope(scopeId);
+      } catch {
+        finalScope = null;
+      }
+    }
+    const finalBlackboardSummary = finalScope ? summarizeBlackboard(finalScope) : null;
 
     const succeeded = shardOutputs.filter((r) => r && r.status === 'ok').length;
     const failed = normalizedTasks.length - succeeded;
@@ -7506,6 +7873,8 @@ export function createRouter(deps = {}) {
       async: Boolean(callOptions?.asyncTask),
       log_path: batchLogPath,
       duration_ms: durationMs,
+      blackboard_id: scopeId || null,
+      blackboard_summary: finalBlackboardSummary,
     });
 
     lastCall = {
@@ -7531,7 +7900,413 @@ export function createRouter(deps = {}) {
       progress: batchProgress,
       modified_files: batchModifiedFiles,
       results: shardOutputs,
+      blackboard_id: scopeId || null,
+      blackboard_summary: finalBlackboardSummary,
+      ...(blackboardWarnings.length > 0 ? { blackboard_warnings: blackboardWarnings } : {}),
     };
+  }
+
+  // -------------------------------------------------------------------------
+  // Tool 7: route_workflow (Declarative Multi-Stage Orchestration)
+  // -------------------------------------------------------------------------
+  async function routeWorkflow(input = {}, callOptions = {}) {
+    if (isWorkerSubagentContext()) {
+      return {
+        status: 'failed',
+        code: 'WORKER_FORBIDDEN',
+        error:
+          'Subagent workers are forbidden from orchestrating or resuming workflows; control belongs strictly to L0 orchestrator.',
+      };
+    }
+    const startedAt = nowFn();
+    const cfg = getConfig();
+    const workspaceDir = resolveWorkspace(input.workspace_dir);
+    const normalizedInput = { ...input, workspace_dir: workspaceDir };
+    const resume = normalizedInput.resume === true;
+
+    let resumeWorkflowId = null;
+    let resumeCheckpoint = null;
+    if (resume) {
+      const rawWfId =
+        typeof normalizedInput.workflow_id === 'string' ? normalizedInput.workflow_id.trim() : '';
+      if (!rawWfId) {
+        return {
+          status: 'failed',
+          error: 'resume requires workflow_id',
+          code: 'INVALID_WORKFLOW_PLAN',
+        };
+      }
+      try {
+        resumeCheckpoint = loadWorkflowCheckpoint(cfg.log_dir, rawWfId);
+      } catch (err) {
+        return {
+          status: 'failed',
+          error: err?.message || String(err),
+          code: err?.code || 'WORKFLOW_NOT_FOUND',
+        };
+      }
+      if (!resumeCheckpoint) {
+        return {
+          status: 'failed',
+          error: `Workflow checkpoint "${rawWfId}" not found`,
+          code: 'WORKFLOW_NOT_FOUND',
+        };
+      }
+      if (resumeCheckpoint.status !== 'paused_for_orchestrator') {
+        return {
+          status: 'failed',
+          error: `Workflow "${rawWfId}" is not paused (status: ${resumeCheckpoint.status})`,
+          code: 'WORKFLOW_NOT_PAUSED',
+        };
+      }
+      resumeWorkflowId = rawWfId;
+      normalizedInput.workflow_id = rawWfId;
+    } else {
+      try {
+        validateWorkflowPlan(normalizedInput, cfg);
+      } catch (err) {
+        return {
+          status: 'failed',
+          error: err?.message || String(err),
+          code: err?.code || 'INVALID_WORKFLOW_PLAN',
+        };
+      }
+    }
+
+    const buildStartInfo = (_taskId, startedAtIso) => {
+      if (resume) {
+        let existing = null;
+        try {
+          existing =
+            stateStore.getTask(resumeWorkflowId, { reload: false }) ||
+            stateStore.getTask(resumeWorkflowId);
+        } catch {
+          existing = null;
+        }
+        return {
+          id: resumeWorkflowId,
+          tool: 'route_workflow',
+          title:
+            existing?.title || resumeCheckpoint?.title || normalizedInput.title || resumeWorkflowId,
+          input: { resume: true, workflow_id: resumeWorkflowId },
+          workspace_dir: existing?.workspace_dir || workspaceDir,
+          initial_tier: 'L0',
+          initial_model: existing?.current_model || 'L0',
+          workflow_id: resumeWorkflowId,
+          blackboard_id:
+            resumeCheckpoint?.blackboard_id || existing?.blackboard_id || null,
+          workflow_state: existing?.workflow_state || undefined,
+          blackboard_summary: existing?.blackboard_summary || undefined,
+          summary: existing?.summary,
+          progress: existing?.progress,
+          log_dir: cfg.log_dir,
+          started_at: startedAtIso,
+        };
+      }
+      return {
+        id: _taskId,
+        tool: 'route_workflow',
+        title: normalizedInput.title || normalizedInput.goal || _taskId,
+        input: normalizedInput,
+        workspace_dir: workspaceDir,
+        initial_tier: 'L0',
+        initial_model: 'L0',
+        workflow_id: _taskId,
+        log_dir: cfg.log_dir,
+        started_at: startedAtIso,
+      };
+    };
+
+    const backgroundCallOptions = resume
+      ? { ...callOptions, taskId: resumeWorkflowId }
+      : callOptions;
+
+    if (normalizedInput.async === true) {
+      return startBackgroundTask({
+        tool: 'route_workflow',
+        input: normalizedInput,
+        callOptions: backgroundCallOptions,
+        startInfo: buildStartInfo,
+        run: (innerInput, innerCallOptions) => routeWorkflow(innerInput, innerCallOptions),
+      });
+    }
+
+    const autoBackgroundResult = await maybeAutoBackground({
+      tool: 'route_workflow',
+      input: normalizedInput,
+      callOptions: backgroundCallOptions,
+      cfg,
+      startInfo: buildStartInfo,
+      run: (innerInput, innerCallOptions) => routeWorkflow(innerInput, innerCallOptions),
+    });
+    if (autoBackgroundResult) return autoBackgroundResult;
+
+    const effectiveWorkflowId = resume
+      ? resumeWorkflowId
+      : callOptions?.taskId || generateTaskId('workflow');
+    const workflowBlackboardId = resume
+      ? resumeCheckpoint?.blackboard_id ||
+        (typeof normalizedInput.blackboard_id === 'string' && normalizedInput.blackboard_id.trim()
+          ? normalizedInput.blackboard_id.trim()
+          : null)
+      : typeof normalizedInput.blackboard_id === 'string' && normalizedInput.blackboard_id.trim()
+        ? normalizedInput.blackboard_id.trim()
+        : generateScopeId('bb', effectiveWorkflowId);
+    const workflowInput = {
+      ...normalizedInput,
+      workflow_id: effectiveWorkflowId,
+      ...(resume ? {} : { blackboard_id: workflowBlackboardId }),
+    };
+
+    if (resume) {
+      try {
+        stateStore.reopenTask(effectiveWorkflowId, { owner_pid: process.pid });
+      } catch {
+        /* non-fatal */
+      }
+    }
+
+    const signal = callOptions?.signal || normalizedInput.signal || null;
+    const onProgress =
+      typeof callOptions?.onProgress === 'function' ? callOptions.onProgress : null;
+    const withWorkflowLinkage = (fn) => (payload = {}, opts = {}) => {
+      const linked = { ...payload, workflow_id: effectiveWorkflowId };
+      if (workflowBlackboardId) linked.blackboard_id = workflowBlackboardId;
+      return fn(linked, opts);
+    };
+
+    let result;
+    try {
+      result = await executeWorkflow({
+        input: workflowInput,
+        cfg,
+        routerFns: {
+          explore: withWorkflowLinkage(routeExplore),
+          implement: withWorkflowLinkage(routeImplement),
+          verify: withWorkflowLinkage(routeVerify),
+          review: withWorkflowLinkage(routeReview),
+          swarm: withWorkflowLinkage(routeSwarm),
+        },
+        blackboardStore,
+        stateStore,
+        taskId: effectiveWorkflowId,
+        signal,
+        onProgress,
+        logDir: cfg.log_dir,
+      });
+    } catch (err) {
+      const errorMsg = err?.message || String(err);
+      const errorCode = err?.code || 'WORKFLOW_ERROR';
+      const durationMs = Math.max(0, nowFn() - startedAt);
+      lastCall = {
+        tool: 'route_workflow',
+        status: 'failed',
+        workflow_id: effectiveWorkflowId,
+        blackboard_id: null,
+        duration_ms: durationMs,
+        timestamp: timestamp(),
+      };
+      try {
+        stateStore.finishTask(effectiveWorkflowId, {
+          status: 'failed',
+          workflow_id: effectiveWorkflowId,
+          summary: errorMsg,
+          error: errorMsg,
+          progress: null,
+          modified_files: [],
+          tool: 'route_workflow',
+          async: Boolean(callOptions?.asyncTask),
+          duration_ms: durationMs,
+          log_path: null,
+        });
+      } catch {
+        /* non-fatal */
+      }
+      return {
+        status: 'failed',
+        error: errorMsg,
+        code: errorCode,
+        workflow_id: effectiveWorkflowId,
+        duration_ms: durationMs,
+      };
+    }
+
+    const durationMs = Number.isFinite(Number(result?.duration_ms))
+      ? Number(result.duration_ms)
+      : Math.max(0, nowFn() - startedAt);
+
+    lastCall = {
+      tool: 'route_workflow',
+      status: result.status,
+      workflow_id: result.workflow_id,
+      blackboard_id: result.blackboard_id ?? null,
+      duration_ms: durationMs,
+      timestamp: timestamp(),
+    };
+
+    const workflowState = {
+      workflow_id: result.workflow_id,
+      title: normalizedInput.title || normalizedInput.goal || null,
+      goal: normalizedInput.goal ?? normalizedInput.title ?? null,
+      status: result.status,
+      pause_reason: result.pause_reason ?? null,
+      paused_stage_ids: Array.isArray(result.paused_stage_ids) ? result.paused_stage_ids : [],
+      completed_stage_ids: Array.isArray(result.completed_stage_ids)
+        ? result.completed_stage_ids
+        : [],
+      pending_stage_ids: Array.isArray(result.pending_stage_ids) ? result.pending_stage_ids : [],
+      total_reworks: Number(result.total_reworks) || 0,
+      max_total_reworks:
+        Number(result.max_total_reworks) ||
+        cfg.workflow?.max_total_reworks ||
+        DEFAULT_WORKFLOW.max_total_reworks,
+      stages: Array.isArray(result.stages) ? result.stages : [],
+    };
+    const finishTaskId = result.workflow_id || effectiveWorkflowId;
+    try {
+      stateStore.finishTask(finishTaskId, {
+        status: result.status,
+        workflow_id: result.workflow_id,
+        stage_id: null,
+        workflow_state: workflowState,
+        blackboard_id: result.blackboard_id ?? null,
+        blackboard_summary: result.blackboard_summary ?? null,
+        modified_files: Array.isArray(result.modified_files) ? result.modified_files : [],
+        summary: result.summary,
+        error: result.status === 'failed' || result.status === 'cancelled' ? result.summary : null,
+        progress: null,
+        tool: 'route_workflow',
+        async: Boolean(callOptions?.asyncTask),
+        duration_ms: durationMs,
+        log_path: result.log_path ?? null,
+      });
+    } catch {
+      /* non-fatal */
+    }
+    return result;
+  }
+
+  async function routerBlackboard(input = {}) {
+    const cfg = getConfig();
+    blackboardStore.setLogDir(cfg.log_dir);
+    const action =
+      typeof input?.action === 'string' && input.action.trim() ? input.action.trim() : 'read';
+    try {
+      if (action === 'list') {
+        const scopes = await blackboardStore.listScopes();
+        return { status: 'ok', action: 'list', scopes };
+      }
+      if (action === 'read') {
+        const scopeId = typeof input?.scope_id === 'string' ? input.scope_id.trim() : '';
+        if (!scopeId) {
+          return {
+            status: 'failed',
+            error: 'scope_id is required',
+            code: 'INVALID_SCOPE_ID',
+          };
+        }
+        const result = await blackboardStore.listEntries(scopeId, {
+          type: input.type,
+          status: input.status,
+          severity: input.severity,
+          stage_id: input.stage_id,
+          authority: input.authority,
+        });
+        if (!result) {
+          return {
+            status: 'failed',
+            error: 'Blackboard scope not found',
+            code: 'BLACKBOARD_NOT_FOUND',
+          };
+        }
+        return { status: 'ok', action: 'read', ...result };
+      }
+      if (action === 'write') {
+        if (isWorkerSubagentContext()) {
+          return {
+            status: 'failed',
+            code: 'WORKER_FORBIDDEN',
+            error:
+              'Subagent workers cannot invoke orchestrator blackboard write/resolve APIs; emit structured blackboard-entries in worker output instead.',
+          };
+        }
+        const scopeId = typeof input?.scope_id === 'string' ? input.scope_id.trim() : '';
+        const title = typeof input?.title === 'string' ? input.title.trim() : '';
+        const content = typeof input?.content === 'string' ? input.content.trim() : '';
+        if (!scopeId || !input?.type || !title || !content) {
+          return {
+            status: 'failed',
+            error: 'scope_id, type, title and content are required',
+            code: 'INVALID_BLACKBOARD_ENTRY',
+          };
+        }
+        const res = await blackboardStore.appendEntry(
+          scopeId,
+          {
+            type: input.type,
+            severity: input.severity,
+            title: input.title,
+            content: input.content,
+            refs: input.refs,
+            contract_key: input.contract_key,
+            stage_id: input.stage_id || null,
+            resolves_entry_id: input.resolves_entry_id || null,
+            author: 'L0',
+            authority: 'orchestrator',
+          },
+          { allowOrchestrator: true },
+        );
+        return {
+          status: 'ok',
+          action: 'write',
+          appended: res.appended,
+          entry: res.entry,
+          summary: res.summary,
+        };
+      }
+      if (action === 'resolve') {
+        if (isWorkerSubagentContext()) {
+          return {
+            status: 'failed',
+            code: 'WORKER_FORBIDDEN',
+            error:
+              'Subagent workers cannot invoke orchestrator blackboard write/resolve APIs; emit structured blackboard-entries in worker output instead.',
+          };
+        }
+        const scopeId = typeof input?.scope_id === 'string' ? input.scope_id.trim() : '';
+        const entryId = typeof input?.entry_id === 'string' ? input.entry_id.trim() : '';
+        if (!scopeId || !entryId) {
+          return {
+            status: 'failed',
+            error: 'scope_id and entry_id are required',
+            code: 'INVALID_BLACKBOARD_ENTRY',
+          };
+        }
+        const res = await blackboardStore.resolveEntry(scopeId, entryId, {
+          resolved_by: 'L0',
+          decision_entry_id: input.decision_entry_id || null,
+          allowOrchestrator: true,
+        });
+        return {
+          status: 'ok',
+          action: 'resolve',
+          resolved: res.resolved !== false,
+          entry: res.entry,
+          summary: res.summary,
+        };
+      }
+      return {
+        status: 'failed',
+        error: `Unsupported blackboard action: ${action}`,
+        code: 'INVALID_BLACKBOARD_ACTION',
+      };
+    } catch (err) {
+      return {
+        status: 'failed',
+        error: err?.message || String(err),
+        code: err?.code || 'BLACKBOARD_ERROR',
+      };
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -8016,6 +8791,8 @@ export function createRouter(deps = {}) {
         config_path: path.resolve(expandHome(configPath)),
         max_output_chars: null,
         log_dir: null,
+        workflow: null,
+        blackboard: null,
         last_call: lastCall,
         timestamp: timestamp(),
       };
@@ -8074,6 +8851,8 @@ export function createRouter(deps = {}) {
       config_path: path.resolve(expandHome(configPath)),
       routing_policy: cfg.routing_policy,
       concurrency: cfg.concurrency,
+      workflow: cfg.workflow,
+      blackboard: cfg.blackboard,
       active_concurrency: inFlightSubagents,
       concurrency_mode: inFlightSubagents >= 2 ? 'multi' : 'single',
       dashboard: {
@@ -8144,12 +8923,17 @@ export function createRouter(deps = {}) {
     get stateStore() {
       return stateStore;
     },
+    get blackboardStore() {
+      return blackboardStore;
+    },
     loadConfig: () => getConfig(),
     routeExplore,
     routeImplement,
     routeVerify,
     routeReview,
     routeSwarm,
+    routeWorkflow,
+    routerBlackboard,
     routeWait,
     routeCancel,
     routerTask,

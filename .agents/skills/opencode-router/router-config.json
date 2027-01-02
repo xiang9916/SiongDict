@@ -297,5 +297,21 @@
     "host": "127.0.0.1",
     "port": 4098,
     "auto_start": true
+  },
+  "workflow": {
+    "max_stages": 16,
+    "max_parallel_per_stage": 4,
+    "max_total_reworks": 3,
+    "default_verify_fix_rounds": 2,
+    "default_review_rework_rounds": 1,
+    "max_stage_summary_chars": 600,
+    "max_final_summary_chars": 2400
+  },
+  "blackboard": {
+    "enabled": true,
+    "max_entries_per_scope": 120,
+    "max_entry_chars": 400,
+    "max_prompt_chars": 2200,
+    "max_prompt_entries": 24
   }
 }

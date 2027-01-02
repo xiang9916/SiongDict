@@ -21,6 +21,8 @@ Commands:
   verify | route_verify         Verify a command or goal (--command, --goal, --command-or-goal, --workspace)
   swarm | route_swarm           Parallel sharded fan-out/fan-in (--mode, --shared-sop, --sop-file, --tasks, --tasks-file, --profile, --max-concurrency, --isolate-worktree, --fail-fast, --workspace, --async, --prefer-paid, --deadline-sec, --idle-timeout-sec, --queue-timeout-sec)
   review | route_review         L3 Critic adversarial review (--mode, --content, --content-file, --target-path, --target-paths, --diff-ref, --focus-area, --focus-areas, --strictness, --use-scout, --no-scout, --multimodal, --no-multimodal, --multimodal-mode, --attachment, --attachments, --workspace, --async, --prefer-paid, --deadline-sec, --idle-timeout-sec)
+  workflow | wf | route_workflow  Declarative multi-stage workflow (--plan, --plan-file, --stages, --stages-file, --title, --goal, --workspace/-w, --initial-blackboard, --initial-blackboard-file, --max-reworks, --max-total-reworks, --resume, --workflow-id, --decisions, --decisions-file, --resolve-blocker, --no-resolve-all-blockers, --stage-overrides, --stage-overrides-file, --no-retry-paused, --prefer-paid, --deadline-sec)
+  blackboard | bb | router_blackboard  Orchestrator blackboard (--scope-id/--scope, --list, --read, --write, --resolve, --entry-id, --type, --severity, --status, --stage-id, --authority, --title, --content, --content-file, --refs, --ref, --contract-key, --resolves, --decision-entry-id)
   wait | route_wait             Wait for an async task (--task-id, --wait-sec)
   cancel | route_cancel         Cancel a running async task (--task-id)
   task | router_task            Look up a task by id (--task-id)
@@ -48,6 +50,12 @@ const SUBCOMMAND_ALIASES = {
   route_swarm: 'swarm',
   review: 'review',
   route_review: 'review',
+  workflow: 'workflow',
+  wf: 'workflow',
+  route_workflow: 'workflow',
+  blackboard: 'blackboard',
+  bb: 'blackboard',
+  router_blackboard: 'blackboard',
   wait: 'wait',
   route_wait: 'wait',
   cancel: 'cancel',
@@ -67,6 +75,8 @@ const TOOL_BY_COMMAND = {
   verify: 'route_verify',
   swarm: 'route_swarm',
   review: 'route_review',
+  workflow: 'route_workflow',
+  blackboard: 'router_blackboard',
   wait: 'route_wait',
   cancel: 'route_cancel',
   task: 'router_task',
@@ -137,6 +147,42 @@ const KNOWN_FLAGS = new Set([
   '--multimodal-mode',
   '--attachment',
   '--attachments',
+  '-w',
+  '--plan',
+  '--plan-file',
+  '--stages',
+  '--stages-file',
+  '--title',
+  '--initial-blackboard',
+  '--initial-blackboard-file',
+  '--max-reworks',
+  '--max-total-reworks',
+  '--resume',
+  '--workflow-id',
+  '--decisions',
+  '--decisions-file',
+  '--resolve-blocker',
+  '--no-resolve-all-blockers',
+  '--stage-overrides',
+  '--stage-overrides-file',
+  '--no-retry-paused',
+  '--no-blackboard',
+  '--scope-id',
+  '--scope',
+  '--list',
+  '--read',
+  '--write',
+  '--resolve',
+  '--entry-id',
+  '--type',
+  '--severity',
+  '--stage-id',
+  '--authority',
+  '--refs',
+  '--ref',
+  '--contract-key',
+  '--resolves',
+  '--decision-entry-id',
 ]);
 
 class CliArgumentError extends Error {
@@ -175,6 +221,14 @@ function parseJsonArray(text, sourceLabel) {
     throw new CliArgumentError(`${sourceLabel} must be a JSON array`);
   }
   return parsed;
+}
+
+function parseAnyJson(text, sourceLabel) {
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new CliArgumentError(`Invalid JSON for ${sourceLabel}: ${err.message}`);
+  }
 }
 
 function splitCommaList(value) {
@@ -233,6 +287,38 @@ function validateRequired(command, input) {
     if (typeof input.content !== 'string' || !input.content.trim()) {
       throw new CliArgumentError('review requires a non-empty --content or --content-file');
     }
+  } else if (command === 'workflow') {
+    if (input.resume === true) {
+      if (typeof input.workflow_id !== 'string' || !input.workflow_id.trim()) {
+        throw new CliArgumentError('workflow --resume requires a non-empty --workflow-id');
+      }
+    } else if (!Array.isArray(input.stages) || input.stages.length === 0) {
+      throw new CliArgumentError(
+        'workflow requires a non-empty stages array (--plan, --plan-file, --stages, or --stages-file)',
+      );
+    }
+  } else if (command === 'blackboard') {
+    const action =
+      typeof input.action === 'string' && input.action.trim() ? input.action.trim() : null;
+    if (!action || !['list', 'read', 'write', 'resolve'].includes(action)) {
+      throw new CliArgumentError('blackboard requires --list, --read, --write, or --resolve');
+    }
+    const has = (field) => typeof input[field] === 'string' && Boolean(input[field].trim());
+    if (action === 'read') {
+      if (!has('scope_id')) {
+        throw new CliArgumentError('blackboard --read requires a non-empty --scope-id');
+      }
+    } else if (action === 'write') {
+      if (!has('scope_id') || !has('type') || !has('title') || !has('content')) {
+        throw new CliArgumentError(
+          'blackboard --write requires --scope-id, --type, --title, and --content/--content-file',
+        );
+      }
+    } else if (action === 'resolve') {
+      if (!has('scope_id') || !has('entry_id')) {
+        throw new CliArgumentError('blackboard --resolve requires --scope-id and --entry-id');
+      }
+    }
   } else if (command === 'wait' || command === 'cancel' || command === 'task') {
     if (typeof input.task_id !== 'string' || !input.task_id.trim()) {
       throw new CliArgumentError(`${command} requires a non-empty --task-id (or positional task_id)`);
@@ -250,6 +336,7 @@ export function parseCliArgs(argv = []) {
   let useStdin = false;
   let jsonInput = {};
   const cliInput = {};
+  const planInput = {};
   const positionals = [];
   let endOfFlags = false;
 
@@ -332,12 +419,18 @@ export function parseCliArgs(argv = []) {
         throw new CliArgumentError(`Unknown option before subcommand: ${name}`);
       }
 
-      if (name === '--workspace' || name === '--workspace-dir') {
+      if (name === '--workspace' || name === '--workspace-dir' || name === '-w') {
         cliInput.workspace_dir = takeValue();
         continue;
       }
 
-      if (command === 'explore' || command === 'implement' || command === 'swarm' || command === 'review') {
+      if (
+        command === 'explore' ||
+        command === 'implement' ||
+        command === 'swarm' ||
+        command === 'review' ||
+        command === 'workflow'
+      ) {
         if (name === '--async') {
           noValue();
           cliInput.async = true;
@@ -496,6 +589,218 @@ export function parseCliArgs(argv = []) {
           cliInput.fail_fast = true;
           continue;
         }
+        if (name === '--no-blackboard') {
+          noValue();
+          cliInput.blackboard_enabled = false;
+          continue;
+        }
+        if (name === '--initial-blackboard') {
+          cliInput.initial_blackboard = parseJsonArray(takeValue(), '--initial-blackboard');
+          continue;
+        }
+        if (name === '--initial-blackboard-file') {
+          const filePath = takeValue();
+          cliInput.initial_blackboard = parseJsonArray(
+            readTextFile(filePath, 'initial blackboard file'),
+            '--initial-blackboard-file',
+          );
+          continue;
+        }
+      } else if (command === 'workflow') {
+        const applyPlan = (parsed, label) => {
+          if (Array.isArray(parsed)) {
+            planInput.stages = parsed;
+            return;
+          }
+          if (isPlainObject(parsed)) {
+            for (const key of [
+              'stages',
+              'title',
+              'goal',
+              'initial_blackboard',
+              'max_total_reworks',
+            ]) {
+              if (parsed[key] !== undefined) planInput[key] = parsed[key];
+            }
+            return;
+          }
+          throw new CliArgumentError(`${label} must be a JSON object or array`);
+        };
+        if (name === '--plan') {
+          applyPlan(parseAnyJson(takeValue(), '--plan'), '--plan');
+          continue;
+        }
+        if (name === '--plan-file') {
+          const filePath = takeValue();
+          applyPlan(parseAnyJson(readTextFile(filePath, 'plan file'), '--plan-file'), '--plan-file');
+          continue;
+        }
+        if (name === '--stages') {
+          cliInput.stages = parseJsonArray(takeValue(), '--stages');
+          continue;
+        }
+        if (name === '--stages-file') {
+          const filePath = takeValue();
+          cliInput.stages = parseJsonArray(
+            readTextFile(filePath, 'stages file'),
+            '--stages-file',
+          );
+          continue;
+        }
+        if (name === '--title') {
+          cliInput.title = takeValue();
+          continue;
+        }
+        if (name === '--goal') {
+          cliInput.goal = takeValue();
+          continue;
+        }
+        if (name === '--initial-blackboard') {
+          cliInput.initial_blackboard = parseJsonArray(takeValue(), '--initial-blackboard');
+          continue;
+        }
+        if (name === '--initial-blackboard-file') {
+          const filePath = takeValue();
+          cliInput.initial_blackboard = parseJsonArray(
+            readTextFile(filePath, 'initial blackboard file'),
+            '--initial-blackboard-file',
+          );
+          continue;
+        }
+        if (name === '--max-reworks' || name === '--max-total-reworks') {
+          const raw = takeValue();
+          const s = raw.trim();
+          if (!/^[+-]?\d+$/.test(s) || !Number.isSafeInteger(Number(s)) || Number(s) < 0) {
+            throw new CliArgumentError(`${name} must be a non-negative integer: ${raw}`);
+          }
+          cliInput.max_total_reworks = Number(s);
+          continue;
+        }
+        if (name === '--resume') {
+          noValue();
+          cliInput.resume = true;
+          continue;
+        }
+        if (name === '--workflow-id') {
+          cliInput.workflow_id = takeValue();
+          continue;
+        }
+        if (name === '--decisions') {
+          cliInput.decisions = parseAnyJson(takeValue(), '--decisions');
+          continue;
+        }
+        if (name === '--decisions-file') {
+          const filePath = takeValue();
+          cliInput.decisions = parseAnyJson(readTextFile(filePath, 'decisions file'), '--decisions-file');
+          continue;
+        }
+        if (name === '--resolve-blocker') {
+          setArrayFlag(cliInput, 'resolve_blocker_ids', [takeValue()]);
+          continue;
+        }
+        if (name === '--no-resolve-all-blockers') {
+          noValue();
+          cliInput.resolve_all_blockers = false;
+          continue;
+        }
+        if (name === '--stage-overrides') {
+          cliInput.stage_overrides = parseJsonObject(takeValue(), '--stage-overrides');
+          continue;
+        }
+        if (name === '--stage-overrides-file') {
+          const filePath = takeValue();
+          cliInput.stage_overrides = parseJsonObject(
+            readTextFile(filePath, 'stage overrides file'),
+            '--stage-overrides-file',
+          );
+          continue;
+        }
+        if (name === '--no-retry-paused') {
+          noValue();
+          cliInput.retry_paused_stages = false;
+          continue;
+        }
+      } else if (command === 'blackboard') {
+        if (name === '--scope-id' || name === '--scope') {
+          cliInput.scope_id = takeValue();
+          continue;
+        }
+        if (name === '--list') {
+          noValue();
+          cliInput.action = 'list';
+          continue;
+        }
+        if (name === '--read') {
+          noValue();
+          cliInput.action = 'read';
+          continue;
+        }
+        if (name === '--write') {
+          noValue();
+          cliInput.action = 'write';
+          continue;
+        }
+        if (name === '--resolve') {
+          cliInput.action = 'resolve';
+          cliInput.entry_id = takeValue();
+          continue;
+        }
+        if (name === '--entry-id') {
+          cliInput.entry_id = takeValue();
+          continue;
+        }
+        if (name === '--type') {
+          cliInput.type = takeValue();
+          continue;
+        }
+        if (name === '--severity') {
+          cliInput.severity = takeValue();
+          continue;
+        }
+        if (name === '--status') {
+          cliInput.status = takeValue();
+          continue;
+        }
+        if (name === '--stage-id') {
+          cliInput.stage_id = takeValue();
+          continue;
+        }
+        if (name === '--authority') {
+          cliInput.authority = takeValue();
+          continue;
+        }
+        if (name === '--title') {
+          cliInput.title = takeValue();
+          continue;
+        }
+        if (name === '--content') {
+          cliInput.content = takeValue();
+          continue;
+        }
+        if (name === '--content-file') {
+          cliInput.content = readTextFile(takeValue(), 'content file');
+          continue;
+        }
+        if (name === '--refs') {
+          setArrayFlag(cliInput, 'refs', splitCommaList(takeValue()));
+          continue;
+        }
+        if (name === '--ref') {
+          setArrayFlag(cliInput, 'refs', [takeValue()]);
+          continue;
+        }
+        if (name === '--contract-key') {
+          cliInput.contract_key = takeValue();
+          continue;
+        }
+        if (name === '--resolves') {
+          cliInput.resolves_entry_id = takeValue();
+          continue;
+        }
+        if (name === '--decision-entry-id') {
+          cliInput.decision_entry_id = takeValue();
+          continue;
+        }
       } else if (command === 'review') {
         if (name === '--mode') {
           cliInput.mode = takeValue();
@@ -624,6 +929,12 @@ export function parseCliArgs(argv = []) {
     positionals.push(token);
   }
 
+  for (const key of Object.keys(planInput)) {
+    if (!Object.prototype.hasOwnProperty.call(cliInput, key)) {
+      cliInput[key] = planInput[key];
+    }
+  }
+
   if (help) {
     return {
       command,
@@ -693,6 +1004,12 @@ export function parseCliArgs(argv = []) {
   }
 
   const input = { ...jsonInput, ...cliInput };
+  if (
+    command === 'blackboard' &&
+    (!input.action || (typeof input.action === 'string' && !input.action.trim()))
+  ) {
+    input.action = input.scope_id ? 'read' : 'list';
+  }
   if (!useStdin) {
     validateRequired(command, input);
   }
@@ -783,6 +1100,13 @@ export async function runCli(argv = [], deps = {}) {
       input = { ...parsed.jsonInput, ...stdinObject, ...parsed.cliInput };
     }
 
+    if (
+      parsed.command === 'blackboard' &&
+      (!input.action || (typeof input.action === 'string' && !input.action.trim()))
+    ) {
+      input.action = input.scope_id ? 'read' : 'list';
+    }
+
     validateRequired(parsed.command, input);
 
     const hasInjectedRouter = Boolean(d.router && typeof d.router === 'object');
@@ -832,6 +1156,12 @@ export async function runCli(argv = [], deps = {}) {
         break;
       case 'review':
         result = await router.routeReview(input, cliCallOptions);
+        break;
+      case 'workflow':
+        result = await router.routeWorkflow(input, { enforceSyncDeadline: false });
+        break;
+      case 'blackboard':
+        result = await router.routerBlackboard(input);
         break;
       case 'wait':
         result = await router.routeWait(input);

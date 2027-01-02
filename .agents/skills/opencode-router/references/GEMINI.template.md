@@ -67,12 +67,19 @@ opencode-router review --mode diff_review --content "<goal>" --workspace "$PWD"
 - Always verify `git status`, `git diff`, and `verify_exit_code` yourself before accepting or delivering changes.
 - NEVER let a subagent run `git commit` or `git push`.
 - NEVER print or leak `OPENCODE_API_KEY` or any other secret in commands, logs, code, or replies.
-- Use `opencode-router status` to view the Local Plugin Dashboard URL (`http://127.0.0.1:4098` by default), which visualizes the live session relationship topology and task inspector.
+- Use `opencode-router status` to view the Local Plugin Dashboard URL (`http://127.0.0.1:4098` by default), which provides a read-only live view of session relationship topology, workflow stage progression, and scoped blackboard streams.
 
 ## Rule 7: Async Task Handles, Recovery, and Reliability Defaults
 
-- Long tasks (multi-file `opencode-router implement`, `swarm`, broad exploration/review) should pass `--async` (`async: true`) to return `status: "running"` + `task_id` immediately and avoid ~3-minute MCP client timeouts.
+- Long tasks (multi-file `opencode-router implement`, `swarm`, `workflow`, broad exploration/review) should pass `--async` (`async: true`) to return `status: "running"` + `task_id` immediately and avoid ~3-minute MCP client timeouts.
 - **Auto-background on sync deadline**: synchronous calls use a 150s sync deadline (`sync_deadline_sec`, `auto_background_on_sync_deadline: true`) and automatically convert to a background task handle before hitting the client timeout.
 - Poll/wait with `opencode-router wait --task-id <id> --wait-sec <sec>` (default 30s, max 120s; timeout does not cancel the task) and cancel with `opencode-router cancel --task-id <id>` (reclaims the MCP abort signal and child process group).
 - **Cross-process wait/cancel/task recovery**: after disconnects or across processes, recover results with `opencode-router task --task-id <id>` or `opencode-router recent-tasks --limit <n> [--status <s>] [--tool <t>]`.
 - Reliability defaults: 60s idle hang timeout, 15s write-lock queue fast-fail (`status: "busy"` with `busy_holders`), 0-token NDJSON real-time progress, and a persistent warm `opencode serve` server.
+
+## Rule 8: Orchestrator-Led Dynamic Workflow & Scoped Blackboard (`opencode-router workflow` / `blackboard`)
+
+- **Natural scheduling upgrade**: single-step tasks continue using `opencode-router explore` / `implement` / `verify` / `review` / `swarm` directly; multi-stage orchestrated tasks (parallel explore, conditional `when` branches, batched implement, verify + review chains, bounded rework) upgrade to `opencode-router workflow` so intermediate verbose outputs stay filtered inside the workflow and only concise results, circuit-breaker trips, or decision pauses (`paused_for_orchestrator`) return to L0.
+- **Bounded rework & parallel blocker semantics**: verify fixes cap at 2 rounds, review `BLOCK` auto-reworks default to 1 round, and workflow total reworks cap at `max_total_reworks` (default 3). On a fatal blocker, contract conflict, or rework limit in a parallel branch, independent in-flight sibling branches finish and preserve outputs while dependent downstream stages pause; L0 writes authoritative decisions to the blackboard and resumes in-place via `opencode-router workflow --resume --workflow-id <id> --decisions-file .decisions.json`.
+- **Scoped Blackboard & control-plane boundary**: `workflow` and standalone `swarm` each auto-create an isolated task-scoped blackboard (`finding`, `contract`, `review`, `blocker`), readable/writable by L0 via `opencode-router blackboard --scope-id <id> [--read | --write | --resolve <entry_id> | --list]`. L0 entries hold highest authority (`orchestrator`); workers strictly exchange concise facts and **MUST NEVER** dispatch tasks, spawn subagents, or loop peer conversations via the blackboard. Completed/terminal scopes archive automatically to strictly read-only for historical inspection.
+

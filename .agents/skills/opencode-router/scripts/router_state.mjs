@@ -21,6 +21,7 @@ export const TERMINAL_STATUSES = new Set([
   'error',
   'cancelled',
   'timed_out',
+  'paused_for_orchestrator',
 ]);
 
 function sleepSync(ms) {
@@ -453,6 +454,7 @@ export function buildTopology(config = {}, tasks = []) {
 function classifySessionKind(task) {
   if (task.tool === 'route_swarm') return 'batch';
   if (task.tool === 'route_swarm_shard') return 'shard';
+  if (task.tool === 'route_workflow') return 'workflow';
   if (task.tool === 'route_review') return 'review';
   if (task.tool === 'route_explore') return 'explore';
   if (task.tool === 'route_implement') return 'implement';
@@ -483,10 +485,10 @@ export function buildSessionTopology(tasks = []) {
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const selectedIds = new Set();
 
-  // 1. All running tasks + their parent/batch peers
+  // 1. All running / paused tasks + their parent/batch peers
   const activeBatchIds = new Set();
   for (const t of tasks) {
-    if (t.status === 'running') {
+    if (t.status === 'running' || t.status === 'paused_for_orchestrator') {
       selectedIds.add(t.id);
       if (t.batch_id) activeBatchIds.add(t.batch_id);
       if (t.parent_task_id && byId.has(t.parent_task_id)) {
@@ -502,18 +504,28 @@ export function buildSessionTopology(tasks = []) {
     }
   }
 
-  // 3. Include the most recent completed Swarm batch (with all its shards) + up to 8 recent top-level sessions
+  // 3. Include the most recent completed Swarm batch (with all its shards), the
+  // most recent completed workflow, + up to 8 recent top-level sessions
   const sortedByStartDesc = [...tasks].sort((a, b) =>
     String(b.started_at || '').localeCompare(String(a.started_at || '')),
   );
 
   let latestCompletedBatchId = null;
+  let latestCompletedWorkflowId = null;
   let recentTopCount = 0;
   for (const t of sortedByStartDesc) {
     if (t.tool === 'route_swarm_shard') continue;
-    if (t.status !== 'running') {
+    // Workflow child stage tasks are anchored to their workflow root below.
+    if (t.workflow_id && t.tool !== 'route_workflow') continue;
+    if (t.status !== 'running' && t.status !== 'paused_for_orchestrator') {
       if (t.tool === 'route_swarm' && !latestCompletedBatchId && !activeBatchIds.has(t.batch_id || t.id)) {
         latestCompletedBatchId = t.batch_id || t.id;
+        selectedIds.add(t.id);
+        recentTopCount += 1;
+        continue;
+      }
+      if (t.tool === 'route_workflow' && !latestCompletedWorkflowId) {
+        latestCompletedWorkflowId = t.workflow_id || t.id;
         selectedIds.add(t.id);
         recentTopCount += 1;
         continue;
@@ -533,7 +545,44 @@ export function buildSessionTopology(tasks = []) {
     }
   }
 
-  // 4. Pull in explicit parent/child review links for any selected session
+  // 4. Anchor workflow stage children to their workflow root (in both directions)
+  // so long/resumed workflows never lose early stage nodes to the recent window.
+  const workflowTasks = tasks.filter((t) => t.tool === 'route_workflow');
+  for (const wf of workflowTasks) {
+    if (!selectedIds.has(wf.id)) continue;
+    const wfKeys = new Set([wf.id, wf.workflow_id].filter(Boolean));
+    for (const t of tasks) {
+      if (t.id === wf.id) continue;
+      if ((t.workflow_id && wfKeys.has(t.workflow_id)) || t.parent_task_id === wf.id) {
+        selectedIds.add(t.id);
+      }
+    }
+  }
+  for (const t of tasks) {
+    if (!selectedIds.has(t.id) || !t.workflow_id) continue;
+    if (t.tool === 'route_workflow' && t.workflow_id === t.id) continue;
+    for (const wf of workflowTasks) {
+      if (wf.workflow_id === t.workflow_id || wf.id === t.workflow_id) {
+        selectedIds.add(wf.id);
+        if (wf.workflow_id) {
+          for (const sib of tasks) {
+            if (sib.id === wf.id) continue;
+            if (
+              (sib.workflow_id && (sib.workflow_id === wf.workflow_id || sib.workflow_id === wf.id)) ||
+              sib.parent_task_id === wf.id
+            ) {
+              selectedIds.add(sib.id);
+            }
+          }
+        }
+      }
+    }
+  }
+  if (latestCompletedWorkflowId) {
+    // Already anchored above; retained for clarity when workflow roots use a custom workflow_id.
+  }
+
+  // 5. Pull in explicit parent/child review links for any selected session
   for (const t of tasks) {
     if (t.parent_task_id && (selectedIds.has(t.parent_task_id) || selectedIds.has(t.id))) {
       if (byId.has(t.parent_task_id)) selectedIds.add(t.parent_task_id);
@@ -571,10 +620,22 @@ export function buildSessionTopology(tasks = []) {
 
   const visibleIds = new Set(visibleTasks.map((t) => t.id));
   const batchHubByBatchId = new Map();
+  const workflowNodeIdByKey = new Map();
+  const workflowStageCounts = new Map();
   for (const t of visibleTasks) {
     if (t.tool === 'route_swarm') {
       batchHubByBatchId.set(t.batch_id || t.id, t.id);
     }
+    if (t.tool === 'route_workflow') {
+      if (t.workflow_id) workflowNodeIdByKey.set(t.workflow_id, t.id);
+      workflowNodeIdByKey.set(t.id, t.id);
+    }
+  }
+  for (const t of visibleTasks) {
+    const kind = classifySessionKind(t);
+    if (kind === 'workflow' || !t.workflow_id) continue;
+    const wfNodeId = workflowNodeIdByKey.get(t.workflow_id);
+    if (wfNodeId) workflowStageCounts.set(wfNodeId, (workflowStageCounts.get(wfNodeId) || 0) + 1);
   }
 
   for (const t of visibleTasks) {
@@ -587,7 +648,7 @@ export function buildSessionTopology(tasks = []) {
       tool: t.tool,
       label: t.shard_id ? `${t.shard_id}` : t.title,
       title: t.title,
-      tier: t.current_tier || (kind === 'review' ? 'L3' : kind === 'explore' ? 'L1' : kind === 'implement' ? 'L2' : kind === 'batch' || kind === 'shard' ? 'SWARM' : 'SHELL'),
+      tier: t.current_tier || (kind === 'review' ? 'L3' : kind === 'explore' ? 'L1' : kind === 'implement' ? 'L2' : kind === 'batch' || kind === 'shard' ? 'SWARM' : kind === 'workflow' ? 'L0' : 'SHELL'),
       model: t.model_used || t.current_model || (t.source === 'shell' ? 'Direct Shell' : ''),
       status: t.status,
       is_live: isLive,
@@ -606,9 +667,23 @@ export function buildSessionTopology(tasks = []) {
       succeeded_shards: t.succeeded_shards ?? null,
       failed_shards: t.failed_shards ?? null,
       merge_status: t.merge_status || null,
+      workflow_id: t.workflow_id || null,
+      stage_id: t.stage_id || null,
+      workflow_state: t.workflow_state || null,
+      blackboard_id: t.blackboard_id || null,
+      blackboard_summary: t.blackboard_summary || null,
+      stage_count: kind === 'workflow' ? workflowStageCounts.get(t.id) || 0 : null,
     });
 
     // Strong solid edges
+    const workflowParentId =
+      t.workflow_id && !(kind === 'workflow' && t.workflow_id === t.id)
+        ? workflowNodeIdByKey.get(t.workflow_id)
+        : null;
+    const resolvedWorkflowParentId =
+      workflowParentId && workflowParentId !== t.id && visibleIds.has(workflowParentId)
+        ? workflowParentId
+        : null;
     if (t.tool === 'route_swarm_shard') {
       const parentId = (t.parent_task_id && visibleIds.has(t.parent_task_id))
         ? t.parent_task_id
@@ -620,6 +695,15 @@ export function buildSessionTopology(tasks = []) {
         style: 'solid',
         active: isLive,
         label: t.merge_status === 'conflict' ? 'conflict' : t.swarm_profile || '',
+      });
+    } else if (resolvedWorkflowParentId) {
+      pushEdge({
+        from: resolvedWorkflowParentId,
+        to: t.id,
+        kind: 'workflow_stage',
+        style: 'solid',
+        active: isLive,
+        label: t.stage_id || t.tool || '',
       });
     } else if (t.parent_task_id && visibleIds.has(t.parent_task_id)) {
       pushEdge({
@@ -740,6 +824,9 @@ export function computeMetrics(tasks = []) {
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
   let totalReasoningTokens = 0;
+  let workflowsTotal = 0;
+  let workflowsPaused = 0;
+  const blackboardSummaries = new Map();
 
   for (const t of tasks) {
     if (t.status === 'running') {
@@ -753,6 +840,10 @@ export function computeMetrics(tasks = []) {
         failed += 1;
       }
     }
+    if (t.tool === 'route_workflow') {
+      workflowsTotal += 1;
+      if (t.status === 'paused_for_orchestrator') workflowsPaused += 1;
+    }
     if (Number(t.fallback_level) > 0) fallbackUsed += 1;
     if (t.source === 'shell') shellFastPath += 1;
     if (t.tokens && typeof t.tokens === 'object') {
@@ -760,6 +851,28 @@ export function computeMetrics(tasks = []) {
       totalOutputTokens += Number(t.tokens.output) || 0;
       totalReasoningTokens += Number(t.tokens.reasoning) || 0;
     }
+    const summary = t.blackboard_summary;
+    if (summary && typeof summary === 'object' && !Array.isArray(summary)) {
+      const scopeId = t.blackboard_id || summary.scope_id;
+      if (scopeId) {
+        const prev = blackboardSummaries.get(scopeId);
+        if (
+          !prev ||
+          String(summary.latest_updated_at || '') > String(prev.latest_updated_at || '')
+        ) {
+          blackboardSummaries.set(scopeId, summary);
+        }
+      }
+    }
+  }
+
+  let activeBlackboards = 0;
+  let openBlockers = 0;
+  let contractChanges = 0;
+  for (const summary of blackboardSummaries.values()) {
+    if (summary.archived === false) activeBlackboards += 1;
+    openBlockers += Number(summary.open_blockers) || 0;
+    contractChanges += Number(summary.contract_count) || 0;
   }
 
   return {
@@ -776,6 +889,11 @@ export function computeMetrics(tasks = []) {
       output: totalOutputTokens,
       reasoning: totalReasoningTokens,
     },
+    workflows_total: workflowsTotal,
+    workflows_paused: workflowsPaused,
+    active_blackboards: activeBlackboards,
+    open_blockers: openBlockers,
+    contract_changes: contractChanges,
   };
 }
 
@@ -814,11 +932,21 @@ export function createStateStore(options = {}) {
         if (!diskTask || typeof diskTask.id !== 'string') continue;
         const existing = tasksMap.get(diskTask.id);
         if (
+          existing?.status === 'running' &&
+          diskTask.status === 'paused_for_orchestrator' &&
+          !diskTask.updated_at
+        ) {
+          // Never revert a freshly reopened running task to paused without a newer timestamp.
+          continue;
+        }
+        const allowDiskOverwrite =
           !existing ||
           !diskTask.updated_at ||
           !existing.updated_at ||
-          diskTask.updated_at >= existing.updated_at
-        ) {
+          (diskTask.status === 'paused_for_orchestrator' && existing.status === 'running'
+            ? diskTask.updated_at > existing.updated_at
+            : diskTask.updated_at >= existing.updated_at);
+        if (allowDiskOverwrite) {
           tasksMap.set(diskTask.id, diskTask);
         }
       }
@@ -893,9 +1021,21 @@ export function createStateStore(options = {}) {
                 continue;
               }
               if (
+                existing?.status === 'running' &&
+                diskTask.status === 'paused_for_orchestrator' &&
+                (!diskTask.updated_at ||
+                  (existing.updated_at && diskTask.updated_at <= existing.updated_at))
+              ) {
+                // A reopened task (running, newer updated_at) must not be reverted to paused.
+                continue;
+              }
+              if (
                 !existing ||
                 (diskTask.updated_at &&
-                  (!existing.updated_at || diskTask.updated_at >= existing.updated_at))
+                  (!existing.updated_at ||
+                    (diskTask.status === 'paused_for_orchestrator' && existing.status === 'running'
+                      ? diskTask.updated_at > existing.updated_at
+                      : diskTask.updated_at >= existing.updated_at)))
               ) {
                 tasksMap.set(diskTask.id, diskTask);
                 clearedTaskMarkers.delete(diskTask.id);
@@ -956,6 +1096,69 @@ export function createStateStore(options = {}) {
     return { ...value };
   }
 
+  function normalizeNullableString(value) {
+    return typeof value === 'string' && value.trim() ? value.trim() : null;
+  }
+
+  function normalizeWorkflowState(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    let clone;
+    try {
+      clone = structuredClone(value);
+    } catch {
+      clone = JSON.parse(JSON.stringify(value));
+    }
+    const rawMaxReworks = clone.max_total_reworks;
+    const maxReworks =
+      rawMaxReworks === null || rawMaxReworks === undefined || rawMaxReworks === ''
+        ? null
+        : Number(rawMaxReworks);
+    return {
+      ...clone,
+      workflow_id: clone.workflow_id ?? null,
+      title: clone.title ?? null,
+      goal: clone.goal ?? null,
+      status: clone.status ?? null,
+      pause_reason: clone.pause_reason ?? null,
+      paused_stage_ids: Array.isArray(clone.paused_stage_ids) ? [...clone.paused_stage_ids] : [],
+      total_reworks: Number(clone.total_reworks) || 0,
+      max_total_reworks: maxReworks !== null && Number.isFinite(maxReworks) ? maxReworks : null,
+      stages: Array.isArray(clone.stages) ? structuredClone(clone.stages) : [],
+    };
+  }
+
+  function normalizeBlackboardSummary(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    let clone;
+    try {
+      clone = structuredClone(value);
+    } catch {
+      clone = JSON.parse(JSON.stringify(value));
+    }
+    const rawCounts =
+      clone.counts && typeof clone.counts === 'object' && !Array.isArray(clone.counts)
+        ? clone.counts
+        : {};
+    return {
+      ...clone,
+      scope_id: clone.scope_id ?? null,
+      archived: Boolean(clone.archived),
+      total_entries: Number(clone.total_entries) || 0,
+      counts: {
+        finding: Number(rawCounts.finding) || 0,
+        contract: Number(rawCounts.contract) || 0,
+        review: Number(rawCounts.review) || 0,
+        blocker: Number(rawCounts.blocker) || 0,
+      },
+      open_blockers: Number(clone.open_blockers) || 0,
+      fatal_blockers: Number(clone.fatal_blockers) || 0,
+      contract_count: Number(clone.contract_count) || 0,
+      orchestrator_count: Number(clone.orchestrator_count) || 0,
+      latest_updated_at: clone.latest_updated_at ?? null,
+      highlights: Array.isArray(clone.highlights) ? [...clone.highlights] : [],
+    };
+  }
+
   function startTask(info = {}) {
     if (info.log_dir) setLogDir(info.log_dir);
     const id = info.id || generateTaskId(info.tool);
@@ -970,7 +1173,9 @@ export function createStateStore(options = {}) {
             ? 'L3'
             : info.tool === 'route_swarm' || info.tool === 'route_swarm_shard'
               ? 'Swarm'
-              : 'shell');
+              : info.tool === 'route_workflow'
+                ? 'L0'
+                : 'shell');
     const routePath = ['L0'];
     if (initialTier && initialTier !== 'L0') routePath.push(initialTier);
 
@@ -1036,6 +1241,11 @@ export function createStateStore(options = {}) {
       failed_shards: null,
       merge_status: null,
       patch_path: null,
+      workflow_id: normalizeNullableString(info.workflow_id),
+      stage_id: normalizeNullableString(info.stage_id),
+      workflow_state: normalizeWorkflowState(info.workflow_state),
+      blackboard_id: normalizeNullableString(info.blackboard_id),
+      blackboard_summary: normalizeBlackboardSummary(info.blackboard_summary),
       tokens: { input: 0, output: 0, reasoning: 0 },
     };
 
@@ -1182,6 +1392,21 @@ export function createStateStore(options = {}) {
     if (finalInfo.failed_shards !== undefined) task.failed_shards = finalInfo.failed_shards;
     if (finalInfo.merge_status !== undefined) task.merge_status = finalInfo.merge_status;
     if (finalInfo.patch_path !== undefined) task.patch_path = finalInfo.patch_path;
+    if (finalInfo.workflow_id !== undefined) {
+      task.workflow_id = normalizeNullableString(finalInfo.workflow_id);
+    }
+    if (finalInfo.stage_id !== undefined) {
+      task.stage_id = normalizeNullableString(finalInfo.stage_id);
+    }
+    if (finalInfo.workflow_state !== undefined) {
+      task.workflow_state = normalizeWorkflowState(finalInfo.workflow_state);
+    }
+    if (finalInfo.blackboard_id !== undefined) {
+      task.blackboard_id = normalizeNullableString(finalInfo.blackboard_id);
+    }
+    if (finalInfo.blackboard_summary !== undefined) {
+      task.blackboard_summary = normalizeBlackboardSummary(finalInfo.blackboard_summary);
+    }
 
     // Aggregate tokens across all attempts
     const agg = { input: 0, output: 0, reasoning: 0 };
@@ -1221,6 +1446,12 @@ export function createStateStore(options = {}) {
         task.async = Boolean(value);
       } else if (key === 'tool') {
         if (typeof value === 'string' && value) task.tool = value;
+      } else if (key === 'workflow_id' || key === 'stage_id' || key === 'blackboard_id') {
+        task[key] = normalizeNullableString(value);
+      } else if (key === 'workflow_state') {
+        task.workflow_state = normalizeWorkflowState(value);
+      } else if (key === 'blackboard_summary') {
+        task.blackboard_summary = normalizeBlackboardSummary(value);
       } else if (key === 'id' || key === 'updated_at') {
         continue;
       } else {
@@ -1232,6 +1463,77 @@ export function createStateStore(options = {}) {
     saveToDisk();
     emitChange('task_updated', task);
     return task;
+  }
+
+  function reopenTask(taskId, patch = {}) {
+    loadFromDisk();
+    const task = tasksMap.get(taskId);
+    if (!task) return null;
+    if (task.status !== 'paused_for_orchestrator') {
+      return null;
+    }
+    // Strictly verify the current persisted disk status as well.
+    if (persist) {
+      const filePath = getStateFilePath();
+      if (filePath) {
+        try {
+          if (fs.existsSync(filePath)) {
+            const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+            if (parsed && Array.isArray(parsed.tasks)) {
+              const diskTask = parsed.tasks.find((t) => t && t.id === taskId);
+              if (diskTask && diskTask.status !== 'paused_for_orchestrator') {
+                return null;
+              }
+            }
+          }
+        } catch {
+          /* fall back to in-memory status if disk is temporarily unreadable */
+        }
+      }
+    }
+    const prevUpdatedMs = Date.parse(task.updated_at || '');
+    let nowMs = Date.now();
+    if (Number.isFinite(prevUpdatedMs) && nowMs <= prevUpdatedMs) {
+      nowMs = prevUpdatedMs + 1;
+    }
+    const nowIso = new Date(nowMs).toISOString();
+    const safePatch = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {};
+    const allowed = new Set([
+      'workflow_state',
+      'blackboard_summary',
+      'blackboard_id',
+      'workflow_id',
+      'stage_id',
+      'owner_pid',
+      'summary',
+      'progress',
+    ]);
+    for (const [key, value] of Object.entries(safePatch)) {
+      if (value === undefined || !allowed.has(key)) continue;
+      if (key === 'workflow_state') {
+        task.workflow_state = normalizeWorkflowState(value);
+      } else if (key === 'blackboard_summary') {
+        task.blackboard_summary = normalizeBlackboardSummary(value);
+      } else if (key === 'blackboard_id' || key === 'workflow_id' || key === 'stage_id') {
+        task[key] = normalizeNullableString(value);
+      } else if (key === 'owner_pid') {
+        task.owner_pid =
+          value !== null && value !== '' && Number.isFinite(Number(value)) && Number(value) > 0
+            ? Math.floor(Number(value))
+            : null;
+      } else if (key === 'summary') {
+        task.summary = normalizeSummary(value);
+      } else if (key === 'progress') {
+        task.progress = normalizeProgress(value);
+      }
+    }
+    task.status = 'running';
+    task.finished_at = null;
+    task.updated_at = nowIso;
+    clearedTaskMarkers.delete(taskId);
+    saveToDisk();
+    emitChange('task_reopened', task);
+    return structuredClone(task);
   }
 
   function updateTaskProcess(taskId, processInfo = {}) {
@@ -1290,12 +1592,13 @@ export function createStateStore(options = {}) {
     });
   }
 
-  function clearCompleted() {
+  function clearCompleted(opts = {}) {
+    const includePaused = Boolean(opts?.includePaused);
     for (const [id, task] of tasksMap.entries()) {
-      if (task.status !== 'running') {
-        clearedTaskMarkers.set(id, String(task.updated_at || ''));
-        tasksMap.delete(id);
-      }
+      if (task.status === 'running') continue;
+      if (task.status === 'paused_for_orchestrator' && !includePaused) continue;
+      clearedTaskMarkers.set(id, String(task.updated_at || ''));
+      tasksMap.delete(id);
     }
     saveToDisk();
     emitChange('cleared', null);
@@ -1361,6 +1664,7 @@ export function createStateStore(options = {}) {
     markAttemptStart,
     markAttemptEnd,
     finishTask,
+    reopenTask,
     updateTask,
     updateTaskProcess,
     updateTaskProgress,
